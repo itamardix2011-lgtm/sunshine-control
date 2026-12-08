@@ -565,11 +565,12 @@ async def ocr_documento_visitante(
     if len(content) > 10 * 1024 * 1024:  # 10MB max
         raise HTTPException(status_code=400, detail="Archivo muy grande (máx 10MB)")
     
-    # Procesar con OCR
+    # Procesar con OCR (CPU intensivo: fuera del event loop)
     try:
-        result = process_document_image(content)
+        from starlette.concurrency import run_in_threadpool
+        result = await run_in_threadpool(process_document_image, content)
     except Exception as e:
-        logger.error(f"Error OCR: {e}")
+        logger.exception("Error OCR")
         raise HTTPException(status_code=500, detail=f"Error procesando imagen: {str(e)}")
     
     # Validar número de documento según tipo
@@ -582,10 +583,10 @@ async def ocr_documento_visitante(
     visitante_existente = None
     if result.numero_documento:
         from api.v1.endpoints.visitantes import get_visitante_by_documento
-        from database import get_async_session
-        from sqlalchemy.ext.asyncio import AsyncSession
-        
-        async with get_async_session() as session:
+        from database import get_async_session_factory
+
+        session_factory = get_async_session_factory()
+        async with session_factory() as session:
             visitante_existente = await get_visitante_by_documento(
                 session, result.tipo_documento, result.numero_documento
             )

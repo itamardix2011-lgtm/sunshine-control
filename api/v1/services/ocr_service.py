@@ -4,16 +4,28 @@ Soporta DNI (Documento Nacional de Identidad) y Carné de Extranjería.
 """
 
 import re
+import sys
 import logging
 from typing import Optional, Dict, Any, Tuple
 from dataclasses import dataclass
-from io import BytesIO
+from io import BytesIO, StringIO
+from contextlib import redirect_stdout, redirect_stderr
 
 import numpy as np
 from PIL import Image
 import easyocr
 
 logger = logging.getLogger(__name__)
+
+# EasyOCR dibuja barras de progreso con caracteres Unicode que no existen en
+# consolas Windows (cp1252). Si no se corrige, el proceso lanza
+# UnicodeEncodeError y el OCR devuelve "ERROR". Forzamos UTF-8 tolerante.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # pragma: no cover - streams exóticos
+        pass
 
 # Inicializar reader de EasyOCR (solo una vez)
 _reader = None
@@ -23,7 +35,8 @@ def get_ocr_reader(languages: list = ['es', 'en']) -> easyocr.Reader:
     global _reader
     if _reader is None:
         logger.info("Inicializando EasyOCR reader...")
-        _reader = easyocr.Reader(languages, gpu=False)
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            _reader = easyocr.Reader(languages, gpu=False, verbose=False)
     return _reader
 
 
@@ -42,6 +55,31 @@ class DocumentData:
     restrictivo: Optional[str] = None
     raw_text: Optional[str] = None
     confidence: float = 0.0
+
+
+# Etiquetas que delimitan el final de un campo cuando EasyOCR une todo en una línea
+_FIELD_STOP = (
+    r"(?:NOMBRES?|APELLIDOS?|FECHA(?:\s+DE)?\s*(?:NACIMIENTO|NAC|EMISION|EMI|VENCIMIENTO|VEN)?"
+    r"|SEXO|DOMICILIO|RESTRICCI[OÓ]N|RESTR|NACIONALIDAD|CATEGOR[IÍ]A|DNI|DOCUMENTO|CARNE|CARNET"
+    r"|N[UÚ]MERO|REPUBLICA|FIRMA|HUELLA)"
+)
+
+
+def _extract_labeled_value(text: str, labels: str, stop: str = _FIELD_STOP) -> Optional[str]:
+    """Extrae el valor de una etiqueta, deteniéndose en la siguiente etiqueta conocida."""
+    pattern = rf"\b(?:{labels})\b\s*[:\-\.]?\s*(.+?)(?=\s+{stop}\b|$)"
+    match = re.search(pattern, text, re.IGNORECASE)
+    if not match:
+        return None
+    value = re.sub(r"\s+", " ", match.group(1)).strip(" .,:;-")
+    return value or None
+
+
+def _normalize_person_name(value: Optional[str]) -> Optional[str]:
+    """Normaliza nombres en mayúsculas a formato título para mostrarlos en el formulario."""
+    if not value:
+        return value
+    return value.title() if value.isupper() else value
 
 
 def preprocess_image(image_bytes: bytes) -> np.ndarray:
@@ -86,8 +124,9 @@ def extract_text_from_image(image_bytes: bytes) -> Tuple[str, float]:
     reader = get_ocr_reader()
     img_array = preprocess_image(image_bytes)
     
-    # Ejecutar OCR
-    results = reader.readtext(img_array, detail=1, paragraph=False)
+    # Ejecutar OCR silenciando la salida (barras de progreso Unicode)
+    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+        results = reader.readtext(img_array, detail=1, paragraph=False)
     
     if not results:
         return "", 0.0
@@ -132,14 +171,6 @@ def parse_dni_text(text: str) -> DocumentData:
             r'DNI[:\s]*(\d{8})',
             r'DOCUMENTO[:\s]*(\d{8})',
         ],
-        'apellidos': [
-            r'APELLIDOS?[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
-            r'APE[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
-        ],
-        'nombres': [
-            r'NOMBRES?[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
-            r'NOM[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
-        ],
         'fecha_nacimiento': [
             r'(?:FECHA\s*NAC|NACIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
             r'F\.?\s*NAC[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
@@ -155,14 +186,6 @@ def parse_dni_text(text: str) -> DocumentData:
         'fecha_vencimiento': [
             r'(?:FECHA\s*VEN|VENCIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
             r'F\.?\s*VEN[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
-        ],
-        'domicilio': [
-            r'DOMICILIO[:\s]+(.+?)(?:\n|RESTR|$)',
-            r'DOM[:\s]+(.+?)(?:\n|RESTR|$)',
-        ],
-        'restrictivo': [
-            r'RESTR[:\s]+(.+?)(?:\n|$)',
-            r'RESTRICCION[:\s]+(.+?)(?:\n|$)',
         ],
     }
     
@@ -187,7 +210,13 @@ def parse_dni_text(text: str) -> DocumentData:
                 if value:
                     setattr(data, field, value)
                 break
-    
+
+    # Campos de texto libre: se cortan en la siguiente etiqueta conocida
+    data.apellidos = _normalize_person_name(_extract_labeled_value(text, r'APELLIDOS?|APE'))
+    data.nombres = _normalize_person_name(_extract_labeled_value(text, r'NOMBRES?|NOM'))
+    data.domicilio = _extract_labeled_value(text, r'DOMICILIO|DOM')
+    data.restrictivo = _extract_labeled_value(text, r'RESTRICCION|RESTR')
+
     # Normalizar sexo
     if data.sexo:
         sexo = data.sexo.upper()
@@ -236,15 +265,6 @@ def parse_carnet_extranjeria_text(text: str) -> DocumentData:
             r'(?:NUMERO|NÚMERO|CARNE|CARNET)[:\s]*([A-Z0-9]{8,12})',
             r'\b([A-Z0-9]{8,12})\b',  # Alphanumérico 8-12 chars
         ],
-        'apellidos': [
-            r'APELLIDOS?[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
-        ],
-        'nombres': [
-            r'NOMBRES?[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
-        ],
-        'nacionalidad': [
-            r'NACIONALIDAD[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
-        ],
         'fecha_nacimiento': [
             r'(?:FECHA\s*NAC|NACIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
         ],
@@ -256,12 +276,6 @@ def parse_carnet_extranjeria_text(text: str) -> DocumentData:
         ],
         'fecha_vencimiento': [
             r'(?:FECHA\s*VEN|VENCIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
-        ],
-        'domicilio': [
-            r'DOMICILIO[:\s]+(.+?)(?:\n|CATEG|$)',
-        ],
-        'categoria': [
-            r'(?:CATEGORIA|CATEGORÍA)[:\s]+(.+?)(?:\n|$)',
         ],
     }
     
@@ -275,7 +289,13 @@ def parse_carnet_extranjeria_text(text: str) -> DocumentData:
                 if value:
                     setattr(data, field, value)
                 break
-    
+
+    data.apellidos = _normalize_person_name(_extract_labeled_value(text, r'APELLIDOS?|APE'))
+    data.nombres = _normalize_person_name(_extract_labeled_value(text, r'NOMBRES?|NOM'))
+    data.nacionalidad = _extract_labeled_value(text, r'NACIONALIDAD')
+    data.domicilio = _extract_labeled_value(text, r'DOMICILIO|DOM')
+    data.categoria = _extract_labeled_value(text, r'CATEGORIA|CATEGORÍA')
+
     # Normalizar sexo
     if data.sexo:
         sexo = data.sexo.upper()
@@ -341,7 +361,7 @@ def process_document_image(image_bytes: bytes) -> DocumentData:
         return data
         
     except Exception as e:
-        logger.error(f"Error procesando imagen: {e}")
+        logger.exception("Error procesando imagen: %s", e)
         return DocumentData(
             tipo_documento="ERROR",
             numero_documento="",
