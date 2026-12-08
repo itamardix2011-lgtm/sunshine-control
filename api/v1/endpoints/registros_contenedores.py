@@ -223,25 +223,6 @@ async def get_registro(
     return registro
 
 
-@router.get(
-    "/{registro_id}",
-    response_model=RegistroContenedorRead,
-    summary="Obtener movimiento de contenedor por ID",
-    dependencies=[Depends(require_permissions("contenedor:read"))],
-)
-async def get_registro(
-    registro_id: int,
-    session: AsyncSession = Depends(get_async_session),
-):
-    result = await session.execute(select(RegistroContenedor).where(
-        RegistroContenedor.id_registro == registro_id
-    ))
-    registro = result.scalar_one_or_none()
-    if not registro:
-        raise NotFoundException("Registro de contenedor", registro_id)
-    return registro
-
-
 @router.post(
     "",
     response_model=RegistroContenedorRead,
