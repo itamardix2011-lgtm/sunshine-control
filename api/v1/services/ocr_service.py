@@ -275,6 +275,11 @@ def parse_dni_text(text: str) -> DocumentData:
     data.domicilio = _extract_labeled_value(text, r'DOMICILIO|DOM')
     data.restrictivo = _extract_labeled_value(text, r'RESTRICCION|RESTR')
 
+    # Fallback: si no se detectaron etiquetas claras pero hay texto entre el DNI y la fecha de nacimiento,
+    # intentar extraer apellidos/nombres por posición (formato típico DNI: DNI -> APELLIDOS -> NOMBRES -> FECHA NAC)
+    if not data.apellidos or not data.nombres:
+        _extract_names_by_position(text, data)
+
     # Normalizar sexo
     if data.sexo:
         sexo = data.sexo.upper()
@@ -297,6 +302,51 @@ def parse_dni_text(text: str) -> DocumentData:
     
     data.raw_text = text
     return data
+
+
+def _extract_names_by_position(text: str, data: DocumentData) -> None:
+    """
+    Fallback para extraer apellidos y nombres cuando las etiquetas no se detectan.
+    Busca el texto entre el número de documento y la fecha de nacimiento.
+    Formato esperado: ... DNI <apellidos> <nombres> FECHA NAC ...
+    """
+    import re
+    text_upper = text.upper()
+    
+    # Encontrar posición del número de documento
+    dni_match = re.search(r'\b(\d{8})\b', text_upper)
+    if not dni_match:
+        return
+    dni_pos = dni_match.end()
+    
+    # Encontrar posición de la fecha de nacimiento
+    fecha_match = re.search(r'(?:FECHA\s*NAC|NACIMIENTO|F\.?\s*NAC)', text_upper)
+    if not fecha_match:
+        return
+    fecha_pos = fecha_match.start()
+    
+    # Texto entre DNI y fecha de nacimiento
+    middle_text = text_upper[dni_pos:fecha_pos].strip()
+    if not middle_text:
+        return
+    
+    # Dividir en palabras y filtrar las que parecen etiquetas o ruido
+    words = middle_text.split()
+    # Filtrar palabras clave que no son parte del nombre
+    noise_words = {'F', 'M', 'SEXO', 'DNI', 'PERU', 'REPUBLICA', 'DEL', 'DOCUMENTO', 'NACIONAL', 'DE', 'IDENTIDAD', 'FECHA', 'NAC', 'NACIMIENTO', 'F.', 'NAC.'}
+    name_words = [w for w in words if w not in noise_words and len(w) > 1]
+    
+    if not name_words:
+        return
+    
+    # Heurística: la primera mitad son apellidos, la segunda son nombres
+    # En DNI peruano típico: APELLIDOS (1-2 palabras) + NOMBRES (1-3 palabras)
+    mid = max(1, len(name_words) // 2)
+    
+    if not data.apellidos:
+        data.apellidos = _normalize_person_name(" ".join(name_words[:mid]))
+    if not data.nombres:
+        data.nombres = _normalize_person_name(" ".join(name_words[mid:]))
 
 
 def parse_carnet_extranjeria_text(text: str) -> DocumentData:
