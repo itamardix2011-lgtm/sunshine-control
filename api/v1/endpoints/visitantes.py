@@ -568,7 +568,11 @@ async def ocr_documento_visitante(
     # Procesar con OCR (CPU intensivo: fuera del event loop)
     try:
         from starlette.concurrency import run_in_threadpool
+        from api.v1.services.ocr_service import OcrUnavailableError
+
         result = await run_in_threadpool(process_document_image, content)
+    except OcrUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         logger.exception("Error OCR")
         raise HTTPException(status_code=500, detail=f"Error procesando imagen: {str(e)}")

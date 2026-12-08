@@ -1,7 +1,12 @@
 """
 Servicio OCR para extracción de datos de documentos de identidad peruanos.
 Soporta DNI (Documento Nacional de Identidad) y Carné de Extranjería.
+
+Las dependencias pesadas (EasyOCR / PyTorch / OpenCV) se importan de forma
+diferida para que la API arranque sin cargar cientos de MB en memoria.
 """
+
+from __future__ import annotations
 
 import re
 import sys
@@ -11,11 +16,11 @@ from dataclasses import dataclass
 from io import BytesIO, StringIO
 from contextlib import redirect_stdout, redirect_stderr
 
-import numpy as np
-from PIL import Image
-import easyocr
-
 logger = logging.getLogger(__name__)
+
+
+class OcrUnavailableError(RuntimeError):
+    """El motor OCR no está instalado o no se pudo inicializar."""
 
 # EasyOCR dibuja barras de progreso con caracteres Unicode que no existen en
 # consolas Windows (cp1252). Si no se corrige, el proceso lanza
@@ -30,10 +35,16 @@ for _stream in (sys.stdout, sys.stderr):
 # Inicializar reader de EasyOCR (solo una vez)
 _reader = None
 
-def get_ocr_reader(languages: list = ['es', 'en']) -> easyocr.Reader:
+def get_ocr_reader(languages: list = ['es', 'en']) -> 'easyocr.Reader':
     """Obtiene o crea el reader de EasyOCR (singleton)."""
     global _reader
     if _reader is None:
+        try:
+            import easyocr  # import diferido: carga PyTorch (~300 MB)
+        except ImportError as exc:
+            raise OcrUnavailableError(
+                "El motor OCR no está instalado en este servidor."
+            ) from exc
         logger.info("Inicializando EasyOCR reader...")
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             _reader = easyocr.Reader(languages, gpu=False, verbose=False)
@@ -82,13 +93,17 @@ def _normalize_person_name(value: Optional[str]) -> Optional[str]:
     return value.title() if value.isupper() else value
 
 
-def preprocess_image(image_bytes: bytes) -> np.ndarray:
+def preprocess_image(image_bytes: bytes) -> 'np.ndarray':
     """
     Preprocesa la imagen para mejorar la precisión del OCR.
     - Convierte a escala de grises
     - Aumenta contraste
     - Reduce ruido
     """
+    import numpy as np
+    import cv2
+    from PIL import Image
+
     # Cargar imagen
     img = Image.open(BytesIO(image_bytes))
     
@@ -111,9 +126,6 @@ def preprocess_image(image_bytes: bytes) -> np.ndarray:
         img_array = cv2.resize(img_array, (new_w, new_h), interpolation=cv2.INTER_AREA)
     
     return img_array
-
-
-import cv2
 
 
 def extract_text_from_image(image_bytes: bytes) -> Tuple[str, float]:
@@ -360,6 +372,8 @@ def process_document_image(image_bytes: bytes) -> DocumentData:
         data.confidence = confidence
         return data
         
+    except OcrUnavailableError:
+        raise
     except Exception as e:
         logger.exception("Error procesando imagen: %s", e)
         return DocumentData(
