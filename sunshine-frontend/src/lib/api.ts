@@ -43,7 +43,7 @@ class ApiClient {
       timeout: 30000,
       hooks
     })
-    this.multipartClient = ky.create({ prefixUrl: API_URL, timeout: 30000, hooks })
+    this.multipartClient = ky.create({ prefixUrl: API_URL, timeout: 120000, hooks })
   }
 
   get<T = unknown>(url: string, options?: Options): Promise<T> {
