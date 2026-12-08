@@ -16,11 +16,6 @@ interface DialogContentProps {
   className?: string
 }
 
-interface DialogHeaderProps extends React.HTMLAttributes<HTMLDivElement> {}
-interface DialogFooterProps extends React.HTMLAttributes<HTMLDivElement> {}
-interface DialogTitleProps extends React.HTMLAttributes<HTMLHeadingElement> {}
-interface DialogDescriptionProps extends React.HTMLAttributes<HTMLParagraphElement> {}
-
 const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
   if (!open) return null
   return <>{children}</>
