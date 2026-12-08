@@ -309,17 +309,23 @@ async def ingreso_rapido_porteria(
     
     # Buscar/crear visitante
     visitante = await get_visitante_by_documento(session, data.tipo_documento, data.numero_documento)
-    
+    nombres_ocr = (data.nombres or "").strip()
+    apellidos_ocr = (data.apellidos or "").strip()
+
     if not visitante:
         # Crear visitante mínimo para ingreso rápido
         visitante = Visitante(
             tipo_documento=data.tipo_documento.upper(),
             numero_documento=data.numero_documento.strip(),
-            nombres="PENDIENTE",
-            apellidos="REGISTRO",
+            nombres=nombres_ocr.title() if nombres_ocr else "PENDIENTE",
+            apellidos=apellidos_ocr.title() if apellidos_ocr else "REGISTRO",
             tipo_visitante=TipoVisitante.VISITA_GENERAL,
             activo=True,
-            observaciones="Creado automáticamente en portería - completar datos",
+            observaciones=(
+                None
+                if (nombres_ocr or apellidos_ocr)
+                else "Creado automáticamente en portería - completar datos"
+            ),
         )
         session.add(visitante)
         await session.flush()
@@ -327,8 +333,34 @@ async def ingreso_rapido_porteria(
         await audit.log_create("visitante", visitante.id_visitante, {
             "tipo_documento": visitante.tipo_documento,
             "numero_documento": visitante.numero_documento,
-            "auto_creado": True
+            "auto_creado": True,
+            "datos_ocr": bool(nombres_ocr or apellidos_ocr)
         })
+    elif (nombres_ocr or apellidos_ocr) and visitante.nombres.upper() == "PENDIENTE":
+        # Completar un visitante que se creó automáticamente sin datos
+        anteriores = {
+            "nombres": visitante.nombres,
+            "apellidos": visitante.apellidos,
+            "observaciones": visitante.observaciones,
+        }
+        if nombres_ocr:
+            visitante.nombres = nombres_ocr.title()
+        if apellidos_ocr:
+            visitante.apellidos = apellidos_ocr.title()
+        if visitante.observaciones and "Creado automáticamente" in visitante.observaciones:
+            visitante.observaciones = None
+        await session.flush()
+        await audit.log_update(
+            "visitante",
+            visitante.id_visitante,
+            anteriores,
+            {
+                "nombres": visitante.nombres,
+                "apellidos": visitante.apellidos,
+                "observaciones": visitante.observaciones,
+            },
+            descripcion="Datos del visitante completados con OCR en portería",
+        )
     
     if not visitante.activo:
         raise BusinessRuleException("Visitante inactivo - contactar a administración")
@@ -350,9 +382,9 @@ async def ingreso_rapido_porteria(
             id_visitante=visitante.id_visitante,
             id_autorizacion=autorizacion.id_autorizacion if autorizacion else None,
             fecha_programada=hoy,
-            proposito=data.observacion or "Ingreso por portería sin visita previa",
-            area_destino="PENDIENTE",
-            contacto_interno=current_user.nombre_completo,
+            proposito=data.proposito or data.observacion or "Ingreso por portería sin visita previa",
+            area_destino=data.area_destino or "PENDIENTE",
+            contacto_interno=data.contacto_interno or current_user.nombre_completo,
             estado=EstadoVisitaVisitante.PROGRAMADA,
         )
         session.add(visita)
@@ -381,8 +413,16 @@ async def ingreso_rapido_porteria(
         visita.observacion_ingreso = data.observacion
     
     await session.commit()
-    await session.refresh(visita, ["visitante", "chofer_acompanante"])
-    
+    # Recargar con la relación cargada: tras el commit las columnas quedan
+    # expiradas y acceder a ellas fuera del greenlet rompe la serialización.
+    stmt = (
+        select(Visita)
+        .options(selectinload(Visita.visitante), selectinload(Visita.chofer_acompanante))
+        .where(Visita.id_visita == visita.id_visita)
+        .execution_options(populate_existing=True)
+    )
+    visita = (await session.execute(stmt)).scalar_one()
+
     await audit.log_create("visita", visita.id_visita, {
         "visitante_id": visitante.id_visitante,
         "visitante_nombre": visitante.nombre_completo,
@@ -438,6 +478,10 @@ async def salida_rapida_porteria(
     
     if not visita:
         # Buscar por documento
+        if not data.numero_documento:
+            raise BusinessRuleException(
+                "Indica el número de badge o el documento del visitante"
+            )
         visitante = await get_visitante_by_documento(session, data.tipo_documento, data.numero_documento)
         if not visitante:
             raise NotFoundException("Visitante", f"{data.tipo_documento} {data.numero_documento}")
@@ -457,12 +501,19 @@ async def salida_rapida_porteria(
         visita.observacion_salida = data.observacion
     
     await session.commit()
-    await session.refresh(visita, ["visitante", "chofer_acompanante"])
-    
+    # Recargar con la relación cargada (ver nota en ingreso-rapido)
+    stmt = (
+        select(Visita)
+        .options(selectinload(Visita.visitante), selectinload(Visita.chofer_acompanante))
+        .where(Visita.id_visita == visita.id_visita)
+        .execution_options(populate_existing=True)
+    )
+    visita = (await session.execute(stmt)).scalar_one()
+
     await audit.log_update("visita", visita.id_visita, 
         {"estado": "EN_PLANTAS", "salido_en": None},
         {"estado": "FINALIZADA", "salido_en": ahora.isoformat()},
-        {"tipo": "salida_rapida", "badge": visita.badge_numero}
+        descripcion="Salida rápida registrada en portería"
     )
     
     logger.info(

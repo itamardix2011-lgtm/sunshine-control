@@ -129,6 +129,11 @@ class VisitaIngresoRapido(BaseModel):
     """
     tipo_documento: str = Field("DNI", max_length=20)
     numero_documento: str = Field(..., min_length=1, max_length=20)
+    nombres: Optional[str] = Field(None, max_length=150)
+    apellidos: Optional[str] = Field(None, max_length=150)
+    proposito: Optional[str] = Field(None, max_length=255)
+    area_destino: Optional[str] = Field(None, max_length=255)
+    contacto_interno: Optional[str] = Field(None, max_length=255)
     id_chofer_acompanante: Optional[int] = None
     observacion: Optional[str] = None
 
@@ -137,9 +142,10 @@ class VisitaSalidaRapida(BaseModel):
     """
     Para registrar la SALIDA en portería.
     Uso: escanea badge/DNI → confirma salida.
+    Basta con el badge o con el documento.
     """
     tipo_documento: str = Field("DNI", max_length=20)
-    numero_documento: str = Field(..., min_length=1, max_length=20)
+    numero_documento: Optional[str] = Field(None, max_length=20)
     badge_numero: Optional[str] = None
     observacion: Optional[str] = None
 

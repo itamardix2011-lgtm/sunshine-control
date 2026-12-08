@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { RecordImage } from '@/components/ui/RecordImage'
+import { OcrDocumentUpload } from '@/components/visitantes/OcrDocumentUpload'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
@@ -108,6 +109,10 @@ export function Porteria() {
   const ingresoForm = useForm<IngresoForm>({ resolver: zodResolver(ingresoSchema) })
   const [showIngresoModal, setShowIngresoModal] = useState(false)
   const [selectedVisitForExit, setSelectedVisitForExit] = useState<Visita | null>(null)
+  const [ocrNombres, setOcrNombres] = useState<{ nombres: string | null; apellidos: string | null }>({
+    nombres: null,
+    apellidos: null
+  })
 
   // Data fetching
   const { data: dashboard } = useQuery({
@@ -148,15 +153,27 @@ export function Porteria() {
 
   const handleIngreso = async (data: IngresoForm) => {
     try {
-      const response = await api.post<{ badge_numero: string }>('/visitantes/porteria/ingreso-rapido', data)
+      const payload = {
+        tipo_documento: data.tipo_documento,
+        numero_documento: data.numero_documento,
+        proposito: data.proposito || undefined,
+        area_destino: data.area_destino || undefined,
+        contacto_interno: data.contacto_interno || undefined,
+        observacion: data.observacion_ingreso || undefined,
+        nombres: ocrNombres.nombres || undefined,
+        apellidos: ocrNombres.apellidos || undefined
+      }
+      const response = await api.post<{ badge_numero: string }>('/visitantes/porteria/ingreso-rapido', payload)
       toast.success(`Ingreso registrado. Badge: ${response.badge_numero}`)
       setShowIngresoModal(false)
+      ingresoForm.reset()
+      setOcrNombres({ nombres: null, apellidos: null })
       // Refresh data
       queryClient.invalidateQueries({ queryKey: ['porteriaDashboard'] })
       queryClient.invalidateQueries({ queryKey: ['visitasEnPlanta'] })
       queryClient.invalidateQueries({ queryKey: ['visitasProgramadasHoy'] })
     } catch (error) {
-      toast.error('Error al registrar ingreso')
+      toast.error(error instanceof Error ? error.message : 'Error al registrar ingreso')
     }
   }
 
@@ -413,18 +430,18 @@ export function Porteria() {
 
         {activeTab === 'ingreso' && (
           <Card>
-            <form onSubmit={ingresoForm.handleSubmit(async (data) => {
-              try {
-                await api.post('/visitantes/porteria/ingreso-rapido', data)
-                toast.success('Ingreso registrado correctamente')
-                queryClient.invalidateQueries({ queryKey: ['porteriaDashboard'] })
-                queryClient.invalidateQueries({ queryKey: ['visitasEnPlanta'] })
-                setShowIngresoModal(false)
-              } catch {
-                toast.error('Error al registrar ingreso')
-              }
-            })} className="space-y-4 max-w-2xl">
+            <form onSubmit={ingresoForm.handleSubmit(handleIngreso)} className="space-y-4 max-w-2xl">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Registrar Ingreso de Visitante</h3>
+              <OcrDocumentUpload
+                onData={(result) => {
+                  const tipo: IngresoForm['tipo_documento'] = result.tipo_documento === 'CE' ? 'CE' : 'DNI'
+                  ingresoForm.setValue('tipo_documento', tipo, { shouldValidate: true })
+                  if (result.numero_documento) {
+                    ingresoForm.setValue('numero_documento', result.numero_documento, { shouldValidate: true })
+                  }
+                  setOcrNombres({ nombres: result.nombres, apellidos: result.apellidos })
+                }}
+              />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Tipo Documento</label>
