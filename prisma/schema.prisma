@@ -1,0 +1,529 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model auditoria_log {
+  id_auditoria     BigInt    @id(map: "pk_auditoria_log") @default(autoincrement())
+  id_chofer        Int?
+  usuario_ip       String?   @db.VarChar(45)
+  user_agent       String?   @db.VarChar(500)
+  accion           String    @db.VarChar(50)
+  recurso_tipo     String    @db.VarChar(50)
+  recurso_id       String?   @db.VarChar(100)
+  descripcion      String?
+  datos_anteriores String?
+  datos_nuevos     String?
+  metadata_extra   String?
+  exito            Boolean
+  codigo_error     String?   @db.VarChar(50)
+  mensaje_error    String?
+  creado_en        DateTime  @db.Timestamp(6)
+  actualizado_en   DateTime  @default(now()) @db.Timestamptz(6)
+  @@index([accion, creado_en], map: "ix_auditoria_accion_fecha")
+  @@index([id_chofer, creado_en], map: "ix_auditoria_chofer_fecha")
+  @@index([exito], map: "ix_auditoria_exito")
+  @@index([creado_en], map: "ix_auditoria_fecha")
+  @@index([recurso_tipo, recurso_id], map: "ix_auditoria_recurso")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model autorizaciones_visita {
+  id_autorizacion      Int        @id(map: "pk_autorizaciones_visita") @default(autoincrement())
+  id_visitante         Int
+  autorizado_por_id    Int
+  fecha_desde          DateTime   @db.Date
+  fecha_hasta          DateTime   @db.Date
+  areas_permitidas     String
+  requiere_acompanante Boolean
+  max_visitas_dia      Int
+  id_vehiculo          Int?
+  activa               Boolean
+  motivo               String
+  creado_en            DateTime   @default(now()) @db.Timestamptz(6)
+  actualizado_en       DateTime   @default(now()) @db.Timestamptz(6)
+  visitantes           visitantes @relation(fields: [id_visitante], references: [id_visitante], onUpdate: NoAction, map: "fk_autorizaciones_visita_id_visitante_visitantes")
+  visitas              visitas[]
+
+  @@index([fecha_desde, fecha_hasta, activa], map: "ix_autorizacion_vigencia")
+  @@index([id_visitante, activa], map: "ix_autorizacion_visitante")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model categorias_vehiculo {
+  id_categoria BigInt      @id @default(autoincrement())
+  nombre       String      @unique @db.VarChar(40)
+  vehiculos    vehiculos[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model choferes {
+  id_chofer                                       BigInt                       @id @default(autoincrement())
+  brevete                                         String                       @unique @db.VarChar(40)
+  nombres                                         String                       @db.VarChar(120)
+  apellidos                                       String                       @db.VarChar(120)
+  password_hash                                   String                       @default("") @db.VarChar(255)
+  activo                                          Boolean                      @default(true)
+  ingresos_contenedor                             ingresos_contenedor[]
+  ingresos_vehiculo                               ingresos_vehiculo[]
+  salidas_vehiculo                                salidas_vehiculo[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model contenedores {
+  id_contenedor          BigInt                   @id @default(autoincrement())
+  placa_tracto           String                   @db.VarChar(15)
+  placa_carreta          String                   @db.VarChar(15)
+  marca_contenedor       String                   @db.VarChar(80)
+  ingresos_contenedor    ingresos_contenedor[]
+
+  @@unique([placa_tracto, placa_carreta], map: "uq_contenedor_tracto_carreta")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model contenedores_carga {
+  id_contenedor_carga Int      @id(map: "pk_contenedores_carga") @default(autoincrement())
+  codigo              String   @unique(map: "uq_contenedores_carga_codigo") @db.VarChar(30)
+  creado_en           DateTime @default(now()) @db.Timestamptz(6)
+  actualizado_en      DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([codigo], map: "ix_contenedores_carga_codigo")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model estado_patio_contenedor {
+  id_estado                  Int                          @id(map: "pk_estado_patio_contenedor") @default(autoincrement())
+  id_ingreso                 Int                          @unique(map: "uq_estado_patio_contenedor_id_ingreso")
+  estado                     estadopatio
+  zona                       String?                      @db.VarChar(50)
+  posicion                   String?                      @db.VarChar(50)
+  motivo_retencion           motivoretencion?
+  detalle_retencion          String?
+  precintos_verificados      Boolean
+  precintos_intactos         Boolean?
+  temperatura_registro       Float?
+  temperatura_actual         Float?
+  registrado_por_id          Int?
+  fecha_estado_actual        DateTime                     @db.Timestamptz(6)
+  fecha_ingreso_patio        DateTime                     @db.Timestamptz(6)
+  fecha_despacho             DateTime?                    @db.Timestamptz(6)
+  fecha_salida_patio         DateTime?                    @db.Timestamptz(6)
+  observaciones              String?
+  creado_en                  DateTime                     @default(now()) @db.Timestamptz(6)
+  actualizado_en             DateTime                     @default(now()) @db.Timestamptz(6)
+  historial_patio_contenedor historial_patio_contenedor[]
+
+  @@index([estado], map: "ix_estado_patio_contenedor_estado")
+  @@index([temperatura_actual], map: "ix_estado_patio_contenedor_temp")
+  @@index([zona], map: "ix_estado_patio_contenedor_zona")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model estado_patio_vehiculo {
+  id_estado                Int                        @id(map: "pk_estado_patio_vehiculo") @default(autoincrement())
+  id_ingreso               Int                        @unique(map: "uq_estado_patio_vehiculo_id_ingreso")
+  estado                   estadopatio
+  zona                     String?                    @db.VarChar(50)
+  posicion                 String?                    @db.VarChar(50)
+  motivo_retencion         motivoretencion?
+  detalle_retencion        String?
+  registrado_por_id        Int?
+  fecha_estado_actual      DateTime                   @db.Timestamptz(6)
+  fecha_ingreso_patio      DateTime                   @db.Timestamptz(6)
+  fecha_despacho           DateTime?                  @db.Timestamptz(6)
+  fecha_salida_patio       DateTime?                  @db.Timestamptz(6)
+  observaciones            String?
+  creado_en                DateTime                   @default(now()) @db.Timestamptz(6)
+  actualizado_en           DateTime                   @default(now()) @db.Timestamptz(6)
+  historial_patio_vehiculo historial_patio_vehiculo[]
+
+  @@index([estado], map: "ix_estado_patio_vehiculo_estado")
+  @@index([fecha_estado_actual], map: "ix_estado_patio_vehiculo_fecha")
+  @@index([zona], map: "ix_estado_patio_vehiculo_zona")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model fotos_ingreso_vehiculo {
+  id_foto           BigInt            @id @default(autoincrement())
+  id_ingreso        BigInt
+  ruta_archivo      String            @unique @db.VarChar(255)
+  tipo_mime         String            @db.VarChar(30)
+  tamano_bytes      Int
+  hash_sha256       String            @db.Char(64)
+  tomada_en         DateTime          @default(now()) @db.Timestamptz(6)
+  registrada_por    String?           @db.VarChar(120)
+  id_salida         Int?
+  evento            String            @default("INGRESO") @db.VarChar(10)
+  ingresos_vehiculo ingresos_vehiculo @relation(fields: [id_ingreso], references: [id_ingreso], onUpdate: NoAction)
+
+  @@index([id_ingreso], map: "ix_fotos_ingreso_vehiculo")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model guias_remision {
+  id_guia            BigInt             @id @default(autoincrement())
+  id_salida          BigInt
+  numero             String             @unique @db.VarChar(40)
+  salidas_contenedor salidas_contenedor @relation(fields: [id_salida], references: [id_salida], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([id_salida], map: "ix_guias_salida")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model historial_patio_contenedor {
+  id_historial            Int                     @id(map: "pk_historial_patio_contenedor") @default(autoincrement())
+  id_estado_patio         Int
+  tipo_movimiento         tipomovimientopatio
+  estado_anterior         estadopatio?
+  estado_nuevo            estadopatio
+  realizado_por_id        Int?
+  realizado_en            DateTime                @db.Timestamptz(6)
+  motivo                  String?
+  observaciones           String?
+  zona                    String?                 @db.VarChar(50)
+  posicion                String?                 @db.VarChar(50)
+  metadata_json           String?
+  creado_en               DateTime                @default(now()) @db.Timestamptz(6)
+  actualizado_en          DateTime                @default(now()) @db.Timestamptz(6)
+  estado_patio_contenedor estado_patio_contenedor @relation(fields: [id_estado_patio], references: [id_estado], onDelete: Cascade, onUpdate: NoAction, map: "fk_historial_patio_contenedor_id_estado_patio_estado_pa_1c28")
+  @@index([realizado_en], map: "ix_historial_patio_contenedor_fecha")
+  @@index([tipo_movimiento], map: "ix_historial_patio_contenedor_tipo")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model historial_patio_vehiculo {
+  id_historial          Int                   @id(map: "pk_historial_patio_vehiculo") @default(autoincrement())
+  id_estado_patio       Int
+  tipo_movimiento       tipomovimientopatio
+  estado_anterior       estadopatio?
+  estado_nuevo          estadopatio
+  realizado_por_id      Int?
+  realizado_en          DateTime              @db.Timestamptz(6)
+  motivo                String?
+  observaciones         String?
+  zona                  String?               @db.VarChar(50)
+  posicion              String?               @db.VarChar(50)
+  metadata_json         String?
+  creado_en             DateTime              @default(now()) @db.Timestamptz(6)
+  actualizado_en        DateTime              @default(now()) @db.Timestamptz(6)
+  estado_patio_vehiculo estado_patio_vehiculo @relation(fields: [id_estado_patio], references: [id_estado], onDelete: Cascade, onUpdate: NoAction, map: "fk_historial_patio_vehiculo_id_estado_patio_estado_pati_561c")
+  @@index([realizado_en], map: "ix_historial_patio_vehiculo_fecha")
+  @@index([tipo_movimiento], map: "ix_historial_patio_vehiculo_tipo")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model ingresos_contenedor {
+  id_ingreso              BigInt                   @id @default(autoincrement())
+  id_contenedor           BigInt
+  id_chofer               BigInt
+  ingresado_en            DateTime                 @db.Timestamptz(6)
+  observacion             String?
+  estado                  String                   @default("DENTRO") @db.VarChar(10)
+  choferes                choferes                 @relation(fields: [id_chofer], references: [id_chofer], onUpdate: NoAction)
+  contenedores            contenedores             @relation(fields: [id_contenedor], references: [id_contenedor], onUpdate: NoAction)
+  salidas_contenedor      salidas_contenedor?
+
+  @@index([id_chofer], map: "ix_ingresos_contenedor_chofer")
+  @@index([id_contenedor], map: "ix_ingresos_contenedor_contenedor")
+  @@index([ingresado_en(sort: Desc)], map: "ix_ingresos_contenedor_fecha")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model ingresos_vehiculo {
+  id_ingreso             BigInt                   @id @default(autoincrement())
+  id_vehiculo            BigInt
+  id_chofer              BigInt
+  ingresado_en           DateTime                 @db.Timestamptz(6)
+  procedencia            String                   @db.VarChar(160)
+  observacion_condicion  String?
+  estado                 String                   @default("DENTRO") @db.VarChar(10)
+  fotos_ingreso_vehiculo fotos_ingreso_vehiculo[]
+  choferes               choferes                 @relation(fields: [id_chofer], references: [id_chofer], onUpdate: NoAction)
+  vehiculos              vehiculos                @relation(fields: [id_vehiculo], references: [id_vehiculo], onUpdate: NoAction)
+  salidas_vehiculo       salidas_vehiculo?
+
+  @@index([id_chofer], map: "ix_ingresos_vehiculo_chofer")
+  @@index([ingresado_en(sort: Desc)], map: "ix_ingresos_vehiculo_fecha")
+  @@index([id_vehiculo], map: "ix_ingresos_vehiculo_vehiculo")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model navieras {
+  id_naviera         BigInt               @id @default(autoincrement())
+  nombre             String               @unique @db.VarChar(120)
+  salidas_contenedor salidas_contenedor[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model precintos {
+  id_precinto        BigInt             @id @default(autoincrement())
+  id_salida          BigInt
+  tipo               String             @db.VarChar(20)
+  codigo             String             @db.VarChar(80)
+  salidas_contenedor salidas_contenedor @relation(fields: [id_salida], references: [id_salida], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([id_salida, tipo, codigo], map: "uq_precinto_salida_tipo_codigo")
+  @@index([id_salida], map: "ix_precintos_salida")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model registros_contenedores {
+  id_registro           Int           @id(map: "pk_registros_contenedores") @default(autoincrement())
+  id_contenedor         Int?
+  id_chofer             Int?
+  fecha                 DateTime      @db.Date
+  codigo_contenedor     String?       @db.VarChar(30)
+  hora_ingreso          DateTime?     @db.Time(6)
+  hora_salida           DateTime?     @db.Time(6)
+  motivo                String?       @db.VarChar(255)
+  conductor             String?       @db.VarChar(240)
+  brevete               String?       @db.VarChar(40)
+  placa_tracto          String?       @db.VarChar(15)
+  placa_carreta         String?       @db.VarChar(15)
+  marca                 String?       @db.VarChar(80)
+  empresa_transportista String?       @db.VarChar(160)
+  guia_transportista    String?       @db.VarChar(40)
+  guia_sunshine         String?       @db.VarChar(40)
+  nave                  String?       @db.VarChar(120)
+  precinto_sunshine     String?       @db.VarChar(80)
+  precinto_senasa       String?       @db.VarChar(80)
+  precinto_aphis        String?       @db.VarChar(80)
+  contenido             String?       @db.VarChar(120)
+  destino               String?       @db.VarChar(160)
+  observacion           String?
+  estado                String        @db.VarChar(12)
+  nota_estado           String?       @db.VarChar(500)
+  creado_en             DateTime      @default(now()) @db.Timestamptz(6)
+  actualizado_en        DateTime      @default(now()) @db.Timestamptz(6)
+  @@index([codigo_contenedor], map: "ix_registros_contenedores_codigo")
+  @@index([estado, fecha], map: "ix_registros_contenedores_estado_fecha")
+  @@index([fecha], map: "ix_registros_contenedores_fecha")
+  @@index([placa_carreta], map: "ix_registros_contenedores_placa_carreta")
+  @@index([placa_tracto], map: "ix_registros_contenedores_placa_tracto")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model salidas_contenedor {
+  id_salida           BigInt              @id @default(autoincrement())
+  id_ingreso          BigInt              @unique
+  salido_en           DateTime            @db.Timestamptz(6)
+  tipo_producto       String              @db.VarChar(120)
+  destino             String              @db.VarChar(160)
+  observacion         String?
+  id_naviera          BigInt?
+  id_tipo_nave        BigInt?
+  guias_remision      guias_remision[]
+  precintos           precintos[]
+  ingresos_contenedor ingresos_contenedor @relation(fields: [id_ingreso], references: [id_ingreso], onUpdate: NoAction)
+  navieras            navieras?           @relation(fields: [id_naviera], references: [id_naviera], onDelete: Restrict, onUpdate: NoAction)
+  tipos_nave          tipos_nave?         @relation(fields: [id_tipo_nave], references: [id_tipo_nave], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([destino], map: "ix_salidas_contenedor_destino")
+  @@index([salido_en(sort: Desc)], map: "ix_salidas_contenedor_fecha")
+  @@index([id_naviera], map: "ix_salidas_contenedor_naviera")
+  @@index([tipo_producto], map: "ix_salidas_contenedor_producto")
+  @@index([id_tipo_nave], map: "ix_salidas_contenedor_tipo_nave")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model salidas_vehiculo {
+  id_salida              BigInt                   @id @default(autoincrement())
+  id_ingreso             BigInt                   @unique
+  id_chofer              BigInt
+  salido_en              DateTime                 @db.Timestamptz(6)
+  destino                String                   @db.VarChar(160)
+  observacion            String?
+  choferes               choferes                 @relation(fields: [id_chofer], references: [id_chofer], onUpdate: NoAction)
+  ingresos_vehiculo      ingresos_vehiculo        @relation(fields: [id_ingreso], references: [id_ingreso], onUpdate: NoAction)
+
+  @@index([id_chofer], map: "ix_salidas_vehiculo_chofer")
+  @@index([salido_en(sort: Desc)], map: "ix_salidas_vehiculo_fecha")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model tipos_nave {
+  id_tipo_nave       BigInt               @id @default(autoincrement())
+  nombre             String               @unique @db.VarChar(80)
+  salidas_contenedor salidas_contenedor[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model tipos_vehiculo {
+  id_tipo_vehiculo BigInt      @id @default(autoincrement())
+  nombre           String      @unique @db.VarChar(40)
+  vehiculos        vehiculos[]
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model tokens_recuperacion {
+  id_token       BigInt    @id @default(autoincrement())
+  id_usuario     BigInt
+  token_hash     String    @unique @db.VarChar(64)
+  expira_en      DateTime  @db.Timestamptz(6)
+  usado_en       DateTime? @db.Timestamptz(6)
+  creado_en      DateTime  @default(now()) @db.Timestamptz(6)
+  actualizado_en DateTime  @default(now()) @db.Timestamptz(6)
+  usuarios       usuarios  @relation(fields: [id_usuario], references: [id_usuario], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([id_usuario, expira_en], map: "ix_tokens_recuperacion_usuario_expira")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model usuarios {
+  id_usuario          BigInt                @id @default(autoincrement())
+  username            String                @unique @db.VarChar(50)
+  email               String                @unique @db.VarChar(255)
+  nombre_completo     String                @db.VarChar(160)
+  password_hash       String                @db.VarChar(255)
+  rol                 String                @default("vigilancia") @db.VarChar(20)
+  activo              Boolean               @default(true)
+  creado_en           DateTime              @default(now()) @db.Timestamptz(6)
+  actualizado_en      DateTime              @default(now()) @db.Timestamptz(6)
+  tokens_recuperacion tokens_recuperacion[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model vehiculos {
+  id_vehiculo           BigInt                  @id @default(autoincrement())
+  id_tipo_vehiculo      BigInt
+  id_categoria          BigInt
+  placa                 String                  @unique @db.VarChar(15)
+  marca                 String                  @db.VarChar(80)
+  modelo                String                  @db.VarChar(80)
+  ingresos_vehiculo     ingresos_vehiculo[]
+  categorias_vehiculo   categorias_vehiculo     @relation(fields: [id_categoria], references: [id_categoria], onUpdate: NoAction)
+  tipos_vehiculo        tipos_vehiculo          @relation(fields: [id_tipo_vehiculo], references: [id_tipo_vehiculo], onUpdate: NoAction)
+  @@index([id_tipo_vehiculo, id_categoria], map: "ix_vehiculos_tipo_categoria")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model visitantes {
+  id_visitante          Int                     @id(map: "pk_visitantes") @default(autoincrement())
+  tipo_documento        String                  @db.VarChar(20)
+  numero_documento      String                  @db.VarChar(20)
+  nombres               String                  @db.VarChar(120)
+  apellidos             String                  @db.VarChar(120)
+  telefono              String?                 @db.VarChar(20)
+  email                 String?                 @db.VarChar(120)
+  empresa               String?                 @db.VarChar(160)
+  cargo                 String?                 @db.VarChar(80)
+  tipo_visitante        tipovisitante
+  foto_ruta             String?                 @db.VarChar(255)
+  foto_hash             String?                 @db.VarChar(64)
+  activo                Boolean
+  observaciones         String?
+  creado_en             DateTime                @default(now()) @db.Timestamptz(6)
+  actualizado_en        DateTime                @default(now()) @db.Timestamptz(6)
+  autorizaciones_visita autorizaciones_visita[]
+  visitas               visitas[]
+
+  @@unique([tipo_documento, numero_documento], map: "ix_visitante_documento")
+  @@index([empresa], map: "ix_visitante_empresa")
+  @@index([tipo_visitante, activo], map: "ix_visitante_tipo_activo")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model visitas {
+  id_visita                                        Int                    @id(map: "pk_visitas") @default(autoincrement())
+  id_visitante                                     Int
+  id_autorizacion                                  Int?
+  id_chofer_acompanante                            Int?
+  id_vehiculo                                      Int?
+  fecha_programada                                 DateTime               @db.Date
+  hora_ingreso_programada                          DateTime?              @db.Timestamptz(6)
+  hora_salida_programada                           DateTime?              @db.Timestamptz(6)
+  ingresado_en                                     DateTime?              @db.Timestamptz(6)
+  salido_en                                        DateTime?              @db.Timestamptz(6)
+  ingresado_por_id                                 Int?
+  salido_por_id                                    Int?
+  estado                                           estadovisitavisitante
+  proposito                                        String
+  area_destino                                     String                 @db.VarChar(120)
+  contacto_interno                                 String                 @db.VarChar(120)
+  observacion_ingreso                              String?
+  observacion_salida                               String?
+  badge_numero                                     String?                @unique(map: "ix_visita_badge") @db.VarChar(50)
+  badge_entregado                                  Boolean
+  badge_devuelto                                   Boolean
+  creado_en                                        DateTime               @default(now()) @db.Timestamptz(6)
+  actualizado_en                                   DateTime               @default(now()) @db.Timestamptz(6)
+  autorizaciones_visita                            autorizaciones_visita? @relation(fields: [id_autorizacion], references: [id_autorizacion], onUpdate: NoAction, map: "fk_visitas_id_autorizacion_autorizaciones_visita")
+  visitantes                                       visitantes             @relation(fields: [id_visitante], references: [id_visitante], onUpdate: NoAction, map: "fk_visitas_id_visitante_visitantes")
+
+  @@index([estado], map: "ix_visita_estado")
+  @@index([fecha_programada, estado], map: "ix_visita_fecha_estado")
+  @@index([id_visitante, fecha_programada], map: "ix_visita_visitante_fecha")
+}
+
+enum estadopatio {
+  EN_PATIO
+  EN_OBSERVACION
+  RETENIDO
+  EN_CARGA
+  DESPACHADO
+  EN_TRANSITO
+}
+
+enum estadovisitavisitante {
+  PROGRAMADA
+  EN_PLANTAS
+  FINALIZADA
+  CANCELADA
+  EXPIRADA
+}
+
+enum motivoretencion {
+  DOCUMENTACION_INCOMPLETA
+  PESO_FUERA_RANGO
+  CALIDAD_NO_CUMPLE
+  SENASA_OBSERVACION
+  ADUANA_REVISION
+  FALTA_AUTORIZACION
+  VEHICULO_DEFECTUOSO
+  OTRO
+}
+
+enum tipomovimientopatio {
+  INGRESO
+  CAMBIO_ESTADO
+  INICIO_INSPECCION
+  FIN_INSPECCION
+  RETENCION
+  LIBERACION
+  INICIO_CARGA
+  FIN_CARGA
+  DESPACHO
+  TRASLADO
+  SALIDA
+}
+
+enum tipovisitante {
+  PROVEEDOR
+  CLIENTE
+  AUDITOR
+  CONTRATISTA
+  TRANSPORTISTA
+  VISITA_GENERAL
+}

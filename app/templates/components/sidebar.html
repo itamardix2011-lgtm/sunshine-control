@@ -1,0 +1,110 @@
+<aside 
+    x-show="!sidebarOpen" 
+    x-transition:enter="transition-transform ease-in-out duration-300"
+    x-transition:enter-start="-translate-x-full"
+    x-transition:enter-end="translate-x-0"
+    x-transition:leave="transition-transform ease-in-out duration-300"
+    x-transition:leave-start="translate-x-0"
+    x-transition:leave-end="-translate-x-full"
+    class="fixed left-0 top-0 z-40 h-screen bg-white border-r border-gray-200 transition-all duration-300 w-64 lg:translate-x-0"
+    :class="{ 'w-16': collapsed }"
+    @keydown.escape="sidebarOpen = false"
+>
+    <div class="flex flex-col h-full">
+        <!-- Logo -->
+        <div 
+            class="flex items-center justify-between h-16 px-4 border-b border-gray-200"
+            :class="{ 'justify-center px-0': collapsed }"
+        >
+            <a href="/dashboard" class="flex items-center gap-2" x-show="!collapsed">
+                <div class="w-8 h-8 bg-sunshine-800 rounded-lg flex items-center justify-center">
+                    <i data-lucide="sun" class="w-5 h-5 text-white"></i>
+                </div>
+                <span class="font-bold text-sunshine-800 text-lg">Sunshine</span>
+            </a>
+            <button
+                @click="collapsed = !collapsed"
+                class="p-2 rounded-lg hover:bg-gray-100 text-gray-500 transition-colors"
+                :aria-label="collapsed ? 'Expandir sidebar' : 'Colapsar sidebar'"
+            >
+                <i data-lucide="chevron-left" class="w-5 h-5" x-show="!collapsed"></i>
+                <i data-lucide="chevron-right" class="w-5 h-5" x-show="collapsed"></i>
+            </button>
+        </div>
+
+        <!-- Navigation -->
+        <nav class="flex-1 py-4 space-y-1 px-2 overflow-y-auto" role="navigation" aria-label="Navegación principal">
+            <template x-for="item in navigation" :key="item.name">
+                <a
+                    :href="item.href"
+                    :class="[
+                        'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200',
+                        isActive(item.href) 
+                            ? 'bg-sunshine-50 text-sunshine-700' 
+                            : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900',
+                        collapsed && 'justify-center px-0'
+                    ]"
+                    :aria-current="isActive(item.href) ? 'page' : undefined"
+                >
+                    <component :is="item.icon" class="w-5 h-5 flex-shrink-0" aria-hidden="true"></component>
+                    <span x-show="!collapsed" x-text="item.name"></span>
+                </a>
+            </template>
+        </nav>
+
+        <!-- Bottom Section -->
+        <div class="p-4 border-t border-gray-200" :class="{ 'px-0': collapsed }">
+            <div x-show="!collapsed" class="flex items-center gap-3 p-2 bg-gray-50 rounded-lg mb-4">
+                <div class="w-8 h-8 bg-sunshine-100 rounded-full flex items-center justify-center">
+                    <i data-lucide="user" class="w-4 h-4 text-sunshine-700"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-sm font-medium text-gray-900 truncate" x-text="userName"></p>
+                    <p class="text-xs text-gray-500 truncate" x-text="userRole"></p>
+                </div>
+            </div>
+            <button
+                hx-post="/auth/logout"
+                hx-target="body"
+                hx-swap="innerHTML"
+                class="flex items-center gap-2 w-full px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 rounded-lg transition-colors"
+                :class="{ 'justify-center px-0': collapsed }"
+            >
+                <i data-lucide="log-out" class="w-5 h-5 flex-shrink-0"></i>
+                <span x-show="!collapsed">Cerrar sesión</span>
+            </button>
+        </div>
+    </div>
+</aside>
+
+<script>
+    // Alpine.js component data for sidebar
+    document.addEventListener('alpine:init', () => {
+        Alpine.data('sidebar', () => ({
+            collapsed: false,
+            sidebarOpen: false,
+            userName: '{{ user.nombre_completo if user else "Usuario" }}',
+            userRole: '{{ user.roles[0] if user and user.roles else "Usuario" }}',
+            userInitial: '{{ user.nombre_completo[0] if user and user.nombre_completo else "U" }}',
+            userEmail: '{{ user.username if user else "" }}',
+            
+            navigation: [
+                { name: 'Dashboard', href: '/dashboard', icon: 'i-data-lucide="layout-dashboard"' },
+                { name: 'Portería', href: '/porteria', icon: 'i-data-lucide="gate"' },
+                { name: 'Vehículos', href: '/vehiculos', icon: 'i-data-lucide="truck"' },
+                { name: 'Contenedores', href: '/contenedores', icon: 'i-data-lucide="container"' },
+                { name: 'Choferes', href: '/choferes', icon: 'i-data-lucide="users"' },
+                { name: 'Visitantes', href: '/visitantes', icon: 'i-data-lucide="users"' },
+                { name: 'Patio', href: '/patio', icon: 'i-data-lucide="warehouse"' },
+                { name: 'Catálogos', href: '/catalogos', icon: 'i-data-lucide="clipboard-list"' },
+                { name: 'Reportes', href: '/reportes', icon: 'i-data-lucide="file-text"' },
+                { name: 'Configuración', href: '/configuracion', icon: 'i-data-lucide="settings"' }
+            ],
+            
+            isActive(href) {
+                const currentPath = window.location.pathname;
+                return currentPath === href || currentPath.startsWith(href + '/');
+            }
+        }));
+    });
+</script>

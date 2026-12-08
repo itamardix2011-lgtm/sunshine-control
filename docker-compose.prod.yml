@@ -1,0 +1,199 @@
+version: '3.8'
+
+# ============================================================
+# SUNSHINE CONTROL - Docker Compose para Producción
+# Uso: docker compose -f docker-compose.prod.yml up -d
+# ============================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sunshine-postgres-prod
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sunshine_db}
+      POSTGRES_USER: ${POSTGRES_USER:-sunshine_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # Configuración de performance
+      POSTGRES_MAX_CONNECTIONS: 200
+      POSTGRES_SHARED_BUFFERS: 256MB
+      POSTGRES_EFFECTIVE_CACHE_SIZE: 1GB
+      POSTGRES_WORK_MEM: 16MB
+      POSTGRES_MAINTENANCE_WORK_MEM: 128MB
+    ports:
+      - "127.0.0.1:5432:5432"  # Solo localhost por seguridad
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./init-extensions.sql:/docker-entrypoint-initdb.d/000_extensions.sql:ro
+      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    command: >
+      postgres
+      -c config_file=/etc/postgresql/postgresql.conf
+      -c max_connections=200
+      -c shared_buffers=256MB
+      -c effective_cache_size=1GB
+      -c work_mem=16MB
+      -c maintenance_work_mem=128MB
+      -c random_page_cost=1.1
+      -c effective_io_concurrency=200
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sunshine_user} -d ${POSTGRES_DB:-sunshine_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - sunshine-prod
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - APP_NAME=Sunshine Export API
+      - APP_VERSION=${APP_VERSION:-2.0.0}
+      - DEBUG=false
+      - ENVIRONMENT=production
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-sunshine_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB:-sunshine_db}
+      - DATABASE_URL=${DATABASE_URL:-}
+      - DATABASE_SSL=${DATABASE_SSL:-false}
+      - DB_DISABLE_STATEMENT_CACHE=${DB_DISABLE_STATEMENT_CACHE:-false}
+      - DB_POOL_SIZE=20
+      - DB_MAX_OVERFLOW=30
+      - DB_ECHO=false
+      - DB_CREATE_TABLES=false
+      - SECRET_KEY=${SECRET_KEY}
+      - ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=30
+      - CORS_ORIGINS=["https://sunshine-export.com","https://app.sunshine-export.com"]
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+      - STORAGE_TYPE=${STORAGE_TYPE:-local}
+      - STORAGE_LOCAL_PATH=/app/storage/fotos
+      - SUPABASE_URL=${SUPABASE_URL:-}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - SUPABASE_STORAGE_BUCKET=${SUPABASE_STORAGE_BUCKET:-fotos-vehiculos}
+    expose:
+      - "8000"
+    volumes:
+      - storage_data:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sunshine-prod
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+      replicas: 2  # Para HA, requiere load balancer
+
+  prisma-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.prisma
+    environment:
+      DATABASE_URL: "${DATABASE_URL:-postgresql://${POSTGRES_USER:-sunshine_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sunshine_db}}"
+      DIRECT_URL: "${DIRECT_URL:-postgresql://${POSTGRES_USER:-sunshine_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sunshine_db}}"
+      PRISMA_SERVICE_HOST: 0.0.0.0
+      PRISMA_SERVICE_PORT: 3001
+    expose:
+      - "3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sunshine-prod
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Nginx Reverse Proxy (Terminación SSL, Rate Limiting, Compression)
+  nginx:
+    image: nginx:alpine
+    container_name: sunshine-nginx-prod
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+      - nginx_cache:/var/cache/nginx
+    depends_on:
+      - api
+    networks:
+      - sunshine-prod
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+
+  # Opcional: pgAdmin (solo para mantenimiento, no en prod expuesto)
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: sunshine-pgadmin-prod
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@sunshine.local}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'True'
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      - postgres
+    networks:
+      - sunshine-prod
+    restart: unless-stopped
+    profiles:
+      - admin  # Solo con: docker compose -f docker-compose.prod.yml --profile admin up -d
+
+  # Opcional: Redis para cache/sesiones (futuro)
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: sunshine-redis-prod
+  #   command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+  #   volumes:
+  #     - redis_data:/data
+  #   networks:
+  #     - sunshine-prod
+  #   restart: unless-stopped
+
+volumes:
+  postgres_data:
+  storage_data:
+  pgadmin_data:
+  nginx_cache:
+  # redis_data:
+
+networks:
+  sunshine-prod:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.25.0.0/16

@@ -1,0 +1,308 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 32 38% 97%;
+    --foreground: 24 20% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 24 20% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 20% 13%;
+    --primary: 21 42% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 30 22% 94%;
+    --secondary-foreground: 24 20% 17%;
+    --muted: 30 22% 94%;
+    --muted-foreground: 24 9% 42%;
+    --accent: 28 100% 95%;
+    --accent-foreground: 20 78% 31%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 28 16% 88%;
+    --input: 28 16% 88%;
+    --ring: 21 42% 48%;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 24 22% 7%;
+    --foreground: 30 14% 92%;
+    --card: 24 18% 10%;
+    --card-foreground: 30 14% 92%;
+    --popover: 24 18% 10%;
+    --popover-foreground: 30 14% 92%;
+    --primary: 21 48% 58%;
+    --primary-foreground: 24 30% 9%;
+    --secondary: 24 14% 16%;
+    --secondary-foreground: 30 14% 92%;
+    --muted: 24 14% 16%;
+    --muted-foreground: 30 9% 68%;
+    --accent: 22 42% 20%;
+    --accent-foreground: 28 100% 88%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 24 14% 22%;
+    --input: 24 14% 22%;
+    --ring: 21 48% 58%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
+    font-family: Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    background-color: #faf7f2;
+    background-image: linear-gradient(180deg, rgb(252 249 244 / 0.88), rgb(250 244 236 / 0.92)), url('/images/sunshine-background.jpg');
+    background-position: center, center;
+    background-size: cover, cover;
+    background-attachment: fixed, fixed;
+  }
+
+  button, input, select, textarea {
+    font: inherit;
+  }
+
+  ::selection {
+    background: rgb(255 211 184 / 0.75);
+    color: #792e12;
+  }
+}
+
+@layer utilities {
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@layer components {
+  .brand-logo {
+    filter: saturate(0.82) brightness(1.02);
+  }
+
+  .metric-card {
+    border-color: rgb(236 230 221 / 0.9);
+    border-radius: 1rem;
+    box-shadow: 0 2px 10px rgb(74 45 24 / 0.035);
+    transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+  }
+
+  .metric-card:hover {
+    border-color: #ffd3b8;
+    box-shadow: 0 12px 28px rgb(74 45 24 / 0.09);
+    transform: translateY(-2px);
+  }
+
+  .metric-icon {
+    display: inline-flex;
+    height: 2.75rem;
+    width: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.85rem;
+  }
+
+  .metric-icon-green { background: #edf6ef; color: #285b40; }
+  .metric-icon-orange { background: #fff3eb; color: #ad3f1b; }
+  .metric-icon-blue { background: #eef4f6; color: #3c6571; }
+  .metric-icon-slate { background: #f0f2f1; color: #53645a; }
+  .metric-icon-sunshine { background: #fff1e4; color: #b45309; }
+  .metric-icon-amber { background: #fff7e6; color: #a66a0d; }
+  .metric-icon-red { background: #fff0ee; color: #ac433c; }
+  .metric-icon-cyan { background: #eaf8fb; color: #247286; }
+
+  .movement-tile {
+    border: 1px solid #edf0ed;
+    border-radius: 0.85rem;
+    background: linear-gradient(145deg, #fff, #fafcfb);
+    padding: 1rem;
+  }
+
+  .nav-link-active {
+    background: rgb(255 255 255 / 0.96);
+    color: #8c5039;
+    box-shadow: 0 7px 18px rgb(74 45 34 / 0.18), inset 3px 0 #c17d55;
+  }
+
+  .surface-card {
+    box-shadow: 0 8px 28px rgb(22 61 74 / 0.055);
+  }
+
+  .app-header {
+    background: rgb(253 250 246 / 0.86);
+  }
+
+  .sidebar-panel {
+    background: linear-gradient(180deg, #624032 0%, #493127 55%, #33241e 100%);
+    box-shadow: 8px 0 30px rgb(51 36 30 / 0.18);
+  }
+
+  .toolbar-button {
+    display: inline-flex;
+    height: 38px;
+    width: 38px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgb(255 255 255 / 0.92);
+    border-radius: 0.75rem;
+    background: rgb(255 255 255 / 0.78);
+    color: #6b6258;
+    box-shadow: 0 2px 7px rgb(74 45 24 / 0.045);
+    transition: background 160ms ease, transform 160ms ease, color 160ms ease;
+  }
+
+  .toolbar-button:hover {
+    background: white;
+    color: #973712;
+    transform: translateY(-1px);
+  }
+
+  .mobile-dock {
+    position: fixed;
+    z-index: 45;
+    right: 0.7rem;
+    bottom: max(0.65rem, env(safe-area-inset-bottom));
+    left: 0.7rem;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.15rem;
+    padding: 0.45rem 0.35rem calc(0.45rem + env(safe-area-inset-bottom));
+    border: 1px solid rgb(255 255 255 / 0.9);
+    border-radius: 1.15rem;
+    background: rgb(255 255 255 / 0.94);
+    box-shadow: 0 10px 35px rgb(74 35 15 / 0.17);
+    backdrop-filter: blur(18px);
+  }
+
+  .mobile-dock-item {
+    display: flex;
+    min-width: 0;
+    min-height: 3.25rem;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.28rem;
+    border: 0;
+    border-radius: 0.75rem;
+    background: transparent;
+    color: #857a6e;
+    font-size: 0.63rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .mobile-dock-active { color: #973712; }
+  .mobile-dock-primary { color: #c2410c; }
+  .mobile-dock-primary svg { height: 1.9rem; width: 1.9rem; padding: 0.36rem; border-radius: 0.65rem; background: #ffedd5; }
+
+  @media (max-width: 767px) {
+    .executive-banner { min-height: 160px; }
+  }
+
+  .executive-banner {
+    min-height: 190px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Global dark theme for existing utility-based pages. */
+html.dark body {
+  background-color: #140f0b;
+  background-image: linear-gradient(180deg, rgb(20 15 11 / 0.94), rgb(28 20 14 / 0.96)), url('/images/sunshine-background.jpg');
+  color: #f0e8e1;
+}
+
+html.dark .app-header {
+  border-color: rgb(61 46 35 / 0.85);
+  background: rgb(28 22 17 / 0.9);
+}
+
+html.dark .toolbar-button {
+  border-color: #3d2f24;
+  background: #241c15;
+  color: #d8cdc2;
+}
+
+html.dark .toolbar-button:hover {
+  background: #33261c;
+  color: #fff5ec;
+}
+
+html.dark .nav-link-active {
+  background: rgb(63 39 24 / 0.98);
+  color: #ffe8d6;
+}
+
+html.dark .mobile-dock {
+  border-color: #3d2f24;
+  background: rgb(28 21 16 / 0.96);
+}
+
+html.dark .mobile-dock-item { color: #b3a597; }
+html.dark .mobile-dock-active { color: #ffc79a; }
+html.dark .mobile-dock-primary { color: #ffb27a; }
+html.dark .mobile-dock-primary svg { background: #452a1e; }
+
+html.dark .movement-tile {
+  border-color: #33281f;
+  background: linear-gradient(145deg, #241c15, #1b1510);
+}
+
+html.dark .metric-card {
+  border-color: #33281f;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.16);
+}
+
+html.dark .metric-card:hover { border-color: #7a4a2a; }
+html.dark .metric-icon-green,
+html.dark .metric-icon-blue,
+html.dark .metric-icon-slate,
+html.dark .metric-icon-cyan { background: #20342a; color: #afd3b8; }
+html.dark .metric-icon-orange,
+html.dark .metric-icon-sunshine,
+html.dark .metric-icon-amber { background: #3b2c20; color: #f5bd7b; }
+html.dark .metric-icon-red { background: #3b2422; color: #f2aaa0; }
+
+html.dark [class*="bg-white"] { background-color: rgb(30 24 19 / 0.96) !important; }
+html.dark [class*="bg-gray-50"] { background-color: #1a1410 !important; }
+html.dark [class*="bg-gray-100"] { background-color: #241c16 !important; }
+html.dark [class*="bg-gray-200"] { background-color: #33281f !important; }
+
+html.dark [class~="text-gray-950"],
+html.dark [class~="text-gray-900"] { color: #f7f1eb !important; }
+html.dark [class~="text-gray-800"] { color: #e6dcd2 !important; }
+html.dark [class~="text-gray-700"] { color: #d2c5b8 !important; }
+html.dark [class~="text-gray-600"] { color: #bcae9f !important; }
+html.dark [class~="text-gray-500"] { color: #a3958a !important; }
+html.dark [class~="text-gray-400"],
+html.dark [class~="text-gray-300"] { color: #8a7d70 !important; }
+html.dark [class*="border-gray-"],
+html.dark [class*="divide-gray-"] { border-color: #3a2c22 !important; }
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  color-scheme: dark;
+}
+
+html.dark option {
+  background: #1c1611;
+  color: #f0e8e1;
+}

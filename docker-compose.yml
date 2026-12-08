@@ -1,0 +1,51 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sunshine-postgres
+    environment:
+      POSTGRES_DB: sunshine_db
+      POSTGRES_USER: sunshine_user
+      POSTGRES_PASSWORD: sunshine_pass
+      # Inicialización automática
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./init-extensions.sql:/docker-entrypoint-initdb.d/000_extensions.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sunshine_user -d sunshine_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - sunshine-net
+
+  # Opcional: pgAdmin para gestión visual
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: sunshine-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@sunshine.local
+      PGADMIN_DEFAULT_PASSWORD: admin123
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sunshine-net
+
+volumes:
+  postgres_data:
+  pgadmin_data:
+
+networks:
+  sunshine-net:
+    driver: bridge

@@ -1,0 +1,3 @@
+UPDATE choferes 
+SET password_hash = '$2b$12$B0HA89Wk4egaymrXCWTMlOjbNR/h4bvnc4V3WJrNRZqVKgQw2wfS6'
+WHERE brevete IN ('ADMIN001', 'OPER001', 'CHOPE001', 'CHOPE002', 'CHOPE003');

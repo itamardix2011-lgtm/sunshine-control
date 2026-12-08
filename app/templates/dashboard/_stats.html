@@ -1,0 +1,82 @@
+{# Stats Cards - receives stats object from /dashboard/stats #}
+{% set stats = stats or {
+    'total_vehiculos': 0,
+    'total_contenedores': 0,
+    'total_choferes': 0,
+    'vehiculos_dentro': 0,
+    'contenedores_dentro': 0,
+    'ingresos_hoy': 0,
+    'salidas_hoy': 0
+} %}
+
+{% set stats_cards = [
+    {
+        'title': 'Vehículos Totales',
+        'value': stats.total_vehiculos,
+        'icon': 'truck',
+        'color': 'text-blue-600',
+        'bg_color': 'bg-blue-50',
+        'trend': '+5%',
+        'trend_up': true
+    },
+    {
+        'title': 'Contenedores Totales',
+        'value': stats.total_contenedores,
+        'icon': 'container',
+        'color': 'text-green-600',
+        'bg_color': 'bg-green-50',
+        'trend': '+2%',
+        'trend_up': true
+    },
+    {
+        'title': 'Choferes Registrados',
+        'value': stats.total_choferes,
+        'icon': 'users',
+        'color': 'text-purple-600',
+        'bg_color': 'bg-purple-50',
+        'trend': '+3%',
+        'trend_up': true
+    },
+    {
+        'title': 'Vehículos en Planta',
+        'value': stats.vehiculos_dentro,
+        'icon': 'truck',
+        'color': 'text-sunshine-600',
+        'bg_color': 'bg-sunshine-50',
+        'trend': stats.vehiculos_dentro ~ ' activos',
+        'trend_up': true
+    },
+    {
+        'title': 'Contenedores en Planta',
+        'value': stats.contenedores_dentro,
+        'icon': 'container',
+        'color': 'text-orange-600',
+        'bg_color': 'bg-orange-50',
+        'trend': stats.contenedores_dentro ~ ' activos',
+        'trend_up': true
+    },
+    {
+        'title': 'Movimientos Hoy',
+        'value': stats.ingresos_hoy + stats.salidas_hoy,
+        'icon': 'trending-up',
+        'color': 'text-indigo-600',
+        'bg_color': 'bg-indigo-50',
+        'trend': 'In: ' ~ stats.ingresos_hoy ~ ' | Out: ' ~ stats.salidas_hoy,
+        'trend_up': true
+    }
+] %}
+
+{% for stat in stats_cards %}
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 hover:shadow-md transition-shadow p-4">
+    <div class="flex items-start justify-between">
+        <div>
+            <p class="text-sm font-medium text-gray-500">{{ stat.title }}</p>
+            <p class="text-3xl font-bold text-gray-900 mt-1">{{ stat.value }}</p>
+            <p class="text-xs text-gray-500 mt-1">{{ stat.trend }}</p>
+        </div>
+        <div class="{{ stat.bg_color }} p-3 rounded-xl">
+            <i data-lucide="{{ stat.icon }}" class="w-6 h-6 {{ stat.color }}"></i>
+        </div>
+    </div>
+</div>
+{% endfor %}

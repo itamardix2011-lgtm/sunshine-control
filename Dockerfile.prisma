@@ -1,0 +1,16 @@
+FROM node:22-slim
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+COPY prisma ./prisma
+
+RUN DATABASE_URL="postgresql://sunshine_user:sunshine_pass@localhost:5432/sunshine_db" \
+    DIRECT_URL="postgresql://sunshine_user:sunshine_pass@localhost:5432/sunshine_db" \
+    npm ci
+
+COPY src/prisma-server.js ./src/prisma-server.js
+
+EXPOSE 3001
+
+CMD ["npm", "run", "prisma:serve"]

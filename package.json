@@ -1,0 +1,15 @@
+{
+  "name": "control-sunshine-prisma",
+  "private": true,
+  "scripts": {
+    "prisma:generate": "prisma generate",
+    "prisma:serve": "prisma generate && node src/prisma-server.js"
+  },
+  "dependencies": {
+    "@prisma/client": "5.22.0",
+    "dotenv": "17.4.2"
+  },
+  "devDependencies": {
+    "prisma": "5.22.0"
+  }
+}
