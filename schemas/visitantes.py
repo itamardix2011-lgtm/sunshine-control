@@ -278,6 +278,25 @@ class BusquedaVisitanteRapida(BaseModel):
     alertas: List[str] = []
 
 
+class DocumentoOCRResponse(BaseModel):
+    """Respuesta de OCR para documento de identidad"""
+    tipo_documento: str  # "DNI" o "CE"
+    numero_documento: str
+    nombres: Optional[str] = None
+    apellidos: Optional[str] = None
+    fecha_nacimiento: Optional[str] = None
+    sexo: Optional[str] = None
+    fecha_emision: Optional[str] = None
+    fecha_vencimiento: Optional[str] = None
+    domicilio: Optional[str] = None
+    restrictivo: Optional[str] = None
+    nacionalidad: Optional[str] = None
+    categoria: Optional[str] = None
+    confianza: float  # 0.0 - 1.0
+    visitante_existente: bool
+    raw_text: Optional[str] = None
+
+
 # Rebuild forward references
 VisitanteRead.model_rebuild()
 VisitaReadSimple.model_rebuild()

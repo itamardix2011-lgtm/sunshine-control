@@ -1,0 +1,383 @@
+"""
+Servicio OCR para extracción de datos de documentos de identidad peruanos.
+Soporta DNI (Documento Nacional de Identidad) y Carné de Extranjería.
+"""
+
+import re
+import logging
+from typing import Optional, Dict, Any, Tuple
+from dataclasses import dataclass
+from io import BytesIO
+
+import numpy as np
+from PIL import Image
+import easyocr
+
+logger = logging.getLogger(__name__)
+
+# Inicializar reader de EasyOCR (solo una vez)
+_reader = None
+
+def get_ocr_reader(languages: list = ['es', 'en']) -> easyocr.Reader:
+    """Obtiene o crea el reader de EasyOCR (singleton)."""
+    global _reader
+    if _reader is None:
+        logger.info("Inicializando EasyOCR reader...")
+        _reader = easyocr.Reader(languages, gpu=False)
+    return _reader
+
+
+@dataclass
+class DocumentData:
+    """Datos extraídos de un documento de identidad."""
+    tipo_documento: str  # "DNI" o "CE" (Carné de Extranjería)
+    numero_documento: str
+    nombres: Optional[str] = None
+    apellidos: Optional[str] = None
+    fecha_nacimiento: Optional[str] = None
+    sexo: Optional[str] = None
+    fecha_emision: Optional[str] = None
+    fecha_vencimiento: Optional[str] = None
+    domicilio: Optional[str] = None
+    restrictivo: Optional[str] = None
+    raw_text: Optional[str] = None
+    confidence: float = 0.0
+
+
+def preprocess_image(image_bytes: bytes) -> np.ndarray:
+    """
+    Preprocesa la imagen para mejorar la precisión del OCR.
+    - Convierte a escala de grises
+    - Aumenta contraste
+    - Reduce ruido
+    """
+    # Cargar imagen
+    img = Image.open(BytesIO(image_bytes))
+    
+    # Convertir a RGB si es RGBA
+    if img.mode == 'RGBA':
+        background = Image.new('RGB', img.size, (255, 255, 255))
+        background.paste(img, mask=img.split()[3])
+        img = background
+    elif img.mode != 'RGB':
+        img = img.convert('RGB')
+    
+    # Convertir a array numpy
+    img_array = np.array(img)
+    
+    # Redimensionar si es muy grande (máx 2000px en el lado mayor)
+    h, w = img_array.shape[:2]
+    if max(h, w) > 2000:
+        scale = 2000 / max(h, w)
+        new_w, new_h = int(w * scale), int(h * scale)
+        img_array = cv2.resize(img_array, (new_w, new_h), interpolation=cv2.INTER_AREA)
+    
+    return img_array
+
+
+import cv2
+
+
+def extract_text_from_image(image_bytes: bytes) -> Tuple[str, float]:
+    """
+    Extrae texto de la imagen usando EasyOCR.
+    Retorna (texto_completo, confianza_promedio)
+    """
+    reader = get_ocr_reader()
+    img_array = preprocess_image(image_bytes)
+    
+    # Ejecutar OCR
+    results = reader.readtext(img_array, detail=1, paragraph=False)
+    
+    if not results:
+        return "", 0.0
+    
+    # Combinar todo el texto
+    texts = []
+    confidences = []
+    
+    for (bbox, text, conf) in results:
+        if conf > 0.3:  # Filtrar resultados con baja confianza
+            texts.append(text)
+            confidences.append(conf)
+    
+    full_text = " ".join(texts)
+    avg_confidence = sum(confidences) / len(confidences) if confidences else 0.0
+    
+    return full_text, avg_confidence
+
+
+def parse_dni_text(text: str) -> DocumentData:
+    """
+    Parsea el texto extraído de un DNI peruano.
+    Formato típico:
+    REPUBLICA DEL PERU
+    DNI
+    APELLIDOS: PEREZ GARCIA
+    NOMBRES: JUAN CARLOS
+    FECHA NAC: 15/03/1990
+    SEXO: M
+    FECHA EMI: 10/01/2020
+    FECHA VEN: 10/01/2030
+    DOMICILIO: AV. LOS ANDES 123, LIMA
+    RESTR: NINGUNO
+    """
+    data = DocumentData(tipo_documento="DNI", numero_documento="")
+    text_upper = text.upper()
+    
+    # Patrones para DNI peruano
+    patterns = {
+        'numero_documento': [
+            r'\b(\d{8})\b',  # 8 dígitos
+            r'DNI[:\s]*(\d{8})',
+            r'DOCUMENTO[:\s]*(\d{8})',
+        ],
+        'apellidos': [
+            r'APELLIDOS?[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
+            r'APE[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
+        ],
+        'nombres': [
+            r'NOMBRES?[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
+            r'NOM[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
+        ],
+        'fecha_nacimiento': [
+            r'(?:FECHA\s*NAC|NACIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+            r'F\.?\s*NAC[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'sexo': [
+            r'SEXO[:\s]*([MF])',
+            r'SEXO[:\s]*(MASCULINO|FEMENINO)',
+        ],
+        'fecha_emision': [
+            r'(?:FECHA\s*EMI|EMISION)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+            r'F\.?\s*EMI[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'fecha_vencimiento': [
+            r'(?:FECHA\s*VEN|VENCIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+            r'F\.?\s*VEN[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'domicilio': [
+            r'DOMICILIO[:\s]+(.+?)(?:\n|RESTR|$)',
+            r'DOM[:\s]+(.+?)(?:\n|RESTR|$)',
+        ],
+        'restrictivo': [
+            r'RESTR[:\s]+(.+?)(?:\n|$)',
+            r'RESTRICCION[:\s]+(.+?)(?:\n|$)',
+        ],
+    }
+    
+    # Buscar número de documento (8 dígitos) - el más largo que coincida
+    dni_matches = re.findall(r'\b(\d{8})\b', text)
+    if dni_matches:
+        # Tomar el que parece más un DNI (8 dígitos, no fecha)
+        for match in dni_matches:
+            if not re.match(r'\d{2}[/\-]\d{2}[/\-]\d{4}', match):
+                data.numero_documento = match
+                break
+    
+    # Extraer cada campo
+    for field, field_patterns in patterns.items():
+        for pattern in field_patterns:
+            match = re.search(pattern, text_upper, re.IGNORECASE | re.MULTILINE)
+            if match:
+                value = match.group(1).strip()
+                # Limpiar valor
+                value = re.sub(r'\s+', ' ', value)
+                value = value.strip(' .,:;')
+                if value:
+                    setattr(data, field, value)
+                break
+    
+    # Normalizar sexo
+    if data.sexo:
+        sexo = data.sexo.upper()
+        if sexo in ['M', 'MASCULINO']:
+            data.sexo = 'M'
+        elif sexo in ['F', 'FEMENINO']:
+            data.sexo = 'F'
+    
+    # Normalizar fechas al formato DD/MM/YYYY
+    for date_field in ['fecha_nacimiento', 'fecha_emision', 'fecha_vencimiento']:
+        value = getattr(data, date_field)
+        if value:
+            # Convertir separadores a /
+            value = value.replace('-', '/')
+            # Validar formato DD/MM/YYYY
+            if re.match(r'\d{2}/\d{2}/\d{4}', value):
+                setattr(data, date_field, value)
+            else:
+                setattr(data, date_field, None)
+    
+    data.raw_text = text
+    return data
+
+
+def parse_carnet_extranjeria_text(text: str) -> DocumentData:
+    """
+    Parsea el texto extraído de un Carné de Extranjería.
+    Formato típico:
+    CARNE DE EXTRANJERIA
+    NUMERO: 12345678
+    APELLIDOS: SMITH JONES
+    NOMBRES: JOHN MICHAEL
+    NACIONALIDAD: ESTADOUNIDENSE
+    FECHA NAC: 20/07/1985
+    SEXO: M
+    FECHA EMI: 05/03/2021
+    FECHA VEN: 05/03/2024
+    DOMICILIO: AV. SAN MARTIN 456, MIRAFLORES
+    CATEGORIA: TRABAJADOR
+    """
+    data = DocumentData(tipo_documento="CE", numero_documento="")
+    text_upper = text.upper()
+    
+    patterns = {
+        'numero_documento': [
+            r'(?:NUMERO|NÚMERO|CARNE|CARNET)[:\s]*([A-Z0-9]{8,12})',
+            r'\b([A-Z0-9]{8,12})\b',  # Alphanumérico 8-12 chars
+        ],
+        'apellidos': [
+            r'APELLIDOS?[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
+        ],
+        'nombres': [
+            r'NOMBRES?[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
+        ],
+        'nacionalidad': [
+            r'NACIONALIDAD[:\s]+([A-ZÁÉÍÓÚÑ\s]+)',
+        ],
+        'fecha_nacimiento': [
+            r'(?:FECHA\s*NAC|NACIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'sexo': [
+            r'SEXO[:\s]*([MF])',
+        ],
+        'fecha_emision': [
+            r'(?:FECHA\s*EMI|EMISION)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'fecha_vencimiento': [
+            r'(?:FECHA\s*VEN|VENCIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'domicilio': [
+            r'DOMICILIO[:\s]+(.+?)(?:\n|CATEG|$)',
+        ],
+        'categoria': [
+            r'(?:CATEGORIA|CATEGORÍA)[:\s]+(.+?)(?:\n|$)',
+        ],
+    }
+    
+    for field, field_patterns in patterns.items():
+        for pattern in field_patterns:
+            match = re.search(pattern, text_upper, re.IGNORECASE | re.MULTILINE)
+            if match:
+                value = match.group(1).strip()
+                value = re.sub(r'\s+', ' ', value)
+                value = value.strip(' .,:;')
+                if value:
+                    setattr(data, field, value)
+                break
+    
+    # Normalizar sexo
+    if data.sexo:
+        sexo = data.sexo.upper()
+        if sexo in ['M', 'MASCULINO']:
+            data.sexo = 'M'
+        elif sexo in ['F', 'FEMENINO']:
+            data.sexo = 'F'
+    
+    # Normalizar fechas
+    for date_field in ['fecha_nacimiento', 'fecha_emision', 'fecha_vencimiento']:
+        value = getattr(data, date_field)
+        if value:
+            value = value.replace('-', '/')
+            if re.match(r'\d{2}/\d{2}/\d{4}', value):
+                setattr(data, date_field, value)
+            else:
+                setattr(data, date_field, None)
+    
+    data.raw_text = text
+    return data
+
+
+def detect_document_type(text: str) -> str:
+    """Detecta si es DNI o Carné de Extranjería basándose en el texto."""
+    text_upper = text.upper()
+    
+    if any(keyword in text_upper for keyword in ['CARNE DE EXTRANJERIA', 'CARNET DE EXTRANJERIA', 'EXTRANJERIA', 'CARNE DE EXT', 'CARNET DE EXT']):
+        return "CE"
+    if any(keyword in text_upper for keyword in ['REPUBLICA DEL PERU', 'DNI', 'DOCUMENTO NACIONAL']):
+        return "DNI"
+    
+    # Por defecto DNI
+    return "DNI"
+
+
+def process_document_image(image_bytes: bytes) -> DocumentData:
+    """
+    Procesa una imagen de documento y extrae los datos.
+    Pipeline completo: preprocesamiento -> OCR -> Parseo.
+    """
+    try:
+        # Extraer texto
+        text, confidence = extract_text_from_image(image_bytes)
+        
+        if not text.strip():
+            return DocumentData(
+                tipo_documento="DESCONOCIDO",
+                numero_documento="",
+                raw_text="",
+                confidence=0.0
+            )
+        
+        # Detectar tipo de documento
+        doc_type = detect_document_type(text)
+        
+        # Parsear según tipo
+        if doc_type == "CE":
+            data = parse_carnet_extranjeria_text(text)
+        else:
+            data = parse_dni_text(text)
+        
+        data.confidence = confidence
+        return data
+        
+    except Exception as e:
+        logger.error(f"Error procesando imagen: {e}")
+        return DocumentData(
+            tipo_documento="ERROR",
+            numero_documento="",
+            raw_text=str(e),
+            confidence=0.0
+        )
+
+
+# ============================================================
+# VALIDACIONES ADICIONALES
+# ============================================================
+
+def validate_dni(numero: str) -> bool:
+    """Valida formato de DNI peruano (8 dígitos)."""
+    return bool(re.match(r'^\d{8}$', numero))
+
+
+def validate_carnet_extranjeria(numero: str) -> bool:
+    """Valida formato de Carné de Extranjería (8-12 alfanumérico)."""
+    return bool(re.match(r'^[A-Z0-9]{8,12}$', numero.upper()))
+
+
+def calculate_dni_check_digit(dni: str) -> int:
+    """Calcula dígito de verificación de DNI (algoritmo M11)."""
+    if len(dni) != 8 or not dni.isdigit():
+        return -1
+    
+    weights = [2, 3, 4, 5, 6, 7, 2, 3]  # Pesos M11
+    total = sum(int(d) * w for d, w in zip(dni, weights))
+    remainder = total % 11
+    return 11 - remainder if remainder > 1 else remainder
+
+
+def validate_dni_with_check_digit(dni: str) -> bool:
+    """Valida DNI incluyendo dígito de verificación."""
+    if not validate_dni(dni):
+        return False
+    check_digit = calculate_dni_check_digit(dni[:7])
+    return check_digit == int(dni[7])

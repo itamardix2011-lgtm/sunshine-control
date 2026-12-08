@@ -58,6 +58,7 @@ from schemas.visitantes import (
     VisitaUpdate, VisitaRead, VisitaReadSimple,
     AutorizacionVisitaCreate, AutorizacionVisitaUpdate, AutorizacionVisitaRead,
     PorteriaDashboard, AlertaPorteria, BusquedaVisitanteRapida,
+    DocumentoOCRResponse,
 )
 
 __all__ = [
@@ -131,4 +132,5 @@ __all__ = [
     "PorteriaDashboard",
     "AlertaPorteria",
     "BusquedaVisitanteRapida",
+    "DocumentoOCRResponse",
 ]

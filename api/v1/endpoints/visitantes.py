@@ -3,7 +3,7 @@ Endpoints de Visitantes - Optimizados para Portería (Vigilancia) y Administraci
 """
 from typing import Optional, List
 from datetime import datetime, date, timedelta
-from fastapi import APIRouter, Depends, Query, status, HTTPException
+from fastapi import APIRouter, Depends, Query, status, HTTPException, File, UploadFile, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, text
 from sqlalchemy.orm import selectinload, joinedload
@@ -17,11 +17,13 @@ from schemas.visitantes import (
     VisitaUpdate, VisitaRead, VisitaReadSimple,
     AutorizacionVisitaCreate, AutorizacionVisitaUpdate, AutorizacionVisitaRead,
     PorteriaDashboard, AlertaPorteria, BusquedaVisitanteRapida,
+    DocumentoOCRResponse,
 )
 from core.dependencies import get_current_active_user, require_permissions
 from core.exceptions import NotFoundException, ConflictException, BusinessRuleException
 from core.audit_utils import get_audit_logger
 from core.logging_config import get_logger
+from api.v1.services.ocr_service import process_document_image, validate_dni, validate_carnet_extranjeria
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -519,6 +521,92 @@ async def listar_programadas_hoy(
     visitas = result.scalars().all()
     
     return [build_visita_read_simple(v) for v in visitas]
+
+
+# ============================================================
+# PORTERÍA - OCR para registro automático de visitantes
+# ============================================================
+
+@router.post(
+    "/porteria/ocr-documento",
+    response_model=DocumentoOCRResponse,
+    summary="Extraer datos de DNI/Carné Extranjería via OCR",
+    description="""
+    Sube una imagen de DNI o Carné de Extranjería para extraer automáticamente los datos.
+    
+    Proceso:
+    1. Sube imagen (JPG, PNG, max 10MB)
+    2. OCR extrae texto (EasyOCR)
+    3. Parser detecta tipo (DNI/CE) y extrae campos
+    4. Retorna datos estructurados listos para registro
+    
+    Campos extraídos:
+    - Tipo documento (DNI/CE)
+    - Número de documento
+    - Nombres y apellidos
+    - Fecha de nacimiento
+    - Sexo (M/F)
+    - Fechas de emisión/vencimiento
+    - Domicilio
+    - Confianza del OCR (0-1)
+    """,
+    dependencies=[Depends(require_permissions("visitante:create"))]
+)
+async def ocr_documento_visitante(
+    file: UploadFile = File(..., description="Imagen del DNI o Carné de Extranjería"),
+    current_user: Chofer = Depends(get_current_active_user),
+):
+    # Validar archivo
+    if not file.content_type or not file.content_type.startswith('image/'):
+        raise HTTPException(status_code=400, detail="El archivo debe ser una imagen (JPG, PNG)")
+    
+    # Leer archivo
+    content = await file.read()
+    if len(content) > 10 * 1024 * 1024:  # 10MB max
+        raise HTTPException(status_code=400, detail="Archivo muy grande (máx 10MB)")
+    
+    # Procesar con OCR
+    try:
+        result = process_document_image(content)
+    except Exception as e:
+        logger.error(f"Error OCR: {e}")
+        raise HTTPException(status_code=500, detail=f"Error procesando imagen: {str(e)}")
+    
+    # Validar número de documento según tipo
+    if result.tipo_documento == "DNI" and not validate_dni(result.numero_documento):
+        result.numero_documento = ""  # Invalidar si no pasa validación
+    elif result.tipo_documento == "CE" and not validate_carnet_extranjeria(result.numero_documento):
+        result.numero_documento = ""
+    
+    # Verificar si ya existe en BD
+    visitante_existente = None
+    if result.numero_documento:
+        from api.v1.endpoints.visitantes import get_visitante_by_documento
+        from database import get_async_session
+        from sqlalchemy.ext.asyncio import AsyncSession
+        
+        async with get_async_session() as session:
+            visitante_existente = await get_visitante_by_documento(
+                session, result.tipo_documento, result.numero_documento
+            )
+    
+    return DocumentoOCRResponse(
+        tipo_documento=result.tipo_documento,
+        numero_documento=result.numero_documento,
+        nombres=result.nombres,
+        apellidos=result.apellidos,
+        fecha_nacimiento=result.fecha_nacimiento,
+        sexo=result.sexo,
+        fecha_emision=result.fecha_emision,
+        fecha_vencimiento=result.fecha_vencimiento,
+        domicilio=result.domicilio,
+        restrictivo=result.restrictivo,
+        nacionalidad=getattr(result, 'nacionalidad', None),
+        categoria=getattr(result, 'categoria', None),
+        confianza=round(result.confidence, 2),
+        visitante_existente=visitante_existente is not None,
+        raw_text=result.raw_text[:500] if result.raw_text else None,
+    )
 
 
 # ============================================================
