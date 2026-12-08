@@ -2,8 +2,11 @@
 Servicio OCR para extracción de datos de documentos de identidad peruanos.
 Soporta DNI (Documento Nacional de Identidad) y Carné de Extranjería.
 
-Las dependencias pesadas (EasyOCR / PyTorch / OpenCV) se importan de forma
-diferida para que la API arranque sin cargar cientos de MB en memoria.
+Motor principal: RapidOCR sobre ONNX Runtime (~150 MB de RAM), apto para
+planes pequeños. Respaldo: EasyOCR (PyTorch) si RapidOCR no está instalado.
+
+Las dependencias pesadas se importan de forma diferida para que la API
+arranque sin cargar cientos de MB en memoria.
 """
 
 from __future__ import annotations
@@ -32,23 +35,56 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # pragma: no cover - streams exóticos
         pass
 
-# Inicializar reader de EasyOCR (solo una vez)
-_reader = None
+# Motor OCR (singleton). Se prefiere RapidOCR/ONNX por su bajo consumo de RAM.
+_engine = None
+_engine_kind: Optional[str] = None
 
-def get_ocr_reader(languages: list = ['es', 'en']) -> 'easyocr.Reader':
-    """Obtiene o crea el reader de EasyOCR (singleton)."""
-    global _reader
-    if _reader is None:
-        try:
-            import easyocr  # import diferido: carga PyTorch (~300 MB)
-        except ImportError as exc:
-            raise OcrUnavailableError(
-                "El motor OCR no está instalado en este servidor."
-            ) from exc
-        logger.info("Inicializando EasyOCR reader...")
+
+def get_ocr_engine() -> Tuple[str, Any]:
+    """
+    Devuelve (tipo, motor) inicializando el OCR una sola vez.
+
+    Orden de preferencia:
+    1. RapidOCR (ONNX Runtime): ~150 MB de RAM, ideal para planes pequeños.
+    2. EasyOCR (PyTorch): respaldo local si RapidOCR no está instalado.
+    """
+    global _engine, _engine_kind
+    if _engine is not None:
+        return _engine_kind or "", _engine
+
+    try:
+        from rapidocr import RapidOCR
+
+        logging.getLogger("RapidOCR").setLevel(logging.WARNING)
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            _reader = easyocr.Reader(languages, gpu=False, verbose=False)
-    return _reader
+            _engine = RapidOCR()
+        logging.getLogger("RapidOCR").setLevel(logging.WARNING)
+        _engine_kind = "rapidocr"
+        logger.info("Motor OCR iniciado: RapidOCR (ONNX)")
+        return _engine_kind, _engine
+    except ImportError:
+        logger.info("RapidOCR no disponible; probando EasyOCR...")
+    except Exception as exc:  # modelos corruptos, onnxruntime roto, etc.
+        logger.exception("No se pudo iniciar RapidOCR: %s", exc)
+        raise OcrUnavailableError("No se pudo iniciar el motor OCR.") from exc
+
+    try:
+        import easyocr  # import diferido: carga PyTorch (~300 MB)
+
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            _engine = easyocr.Reader(["es", "en"], gpu=False, verbose=False)
+        _engine_kind = "easyocr"
+        logger.info("Motor OCR iniciado: EasyOCR (PyTorch)")
+        return _engine_kind, _engine
+    except ImportError as exc:
+        raise OcrUnavailableError(
+            "El motor OCR no está instalado en este servidor."
+        ) from exc
+
+
+def get_ocr_reader(languages: list = ['es', 'en']) -> Any:
+    """Compatibilidad: devuelve el motor OCR activo."""
+    return get_ocr_engine()[1]
 
 
 @dataclass
@@ -95,10 +131,9 @@ def _normalize_person_name(value: Optional[str]) -> Optional[str]:
 
 def preprocess_image(image_bytes: bytes) -> 'np.ndarray':
     """
-    Preprocesa la imagen para mejorar la precisión del OCR.
-    - Convierte a escala de grises
-    - Aumenta contraste
-    - Reduce ruido
+    Preprocesa la imagen para el OCR.
+    - Corrige el canal alfa sobre fondo blanco
+    - Reduce el tamaño si supera los 2000 px
     """
     import numpy as np
     import cv2
@@ -128,33 +163,44 @@ def preprocess_image(image_bytes: bytes) -> 'np.ndarray':
     return img_array
 
 
+def _prepare_bgr(image_bytes: bytes) -> 'np.ndarray':
+    """Imagen en formato BGR (el que espera RapidOCR/PaddleOCR)."""
+    import cv2
+
+    return cv2.cvtColor(preprocess_image(image_bytes), cv2.COLOR_RGB2BGR)
+
+
 def extract_text_from_image(image_bytes: bytes) -> Tuple[str, float]:
     """
-    Extrae texto de la imagen usando EasyOCR.
+    Extrae texto de la imagen con el motor OCR disponible.
     Retorna (texto_completo, confianza_promedio)
     """
-    reader = get_ocr_reader()
-    img_array = preprocess_image(image_bytes)
-    
-    # Ejecutar OCR silenciando la salida (barras de progreso Unicode)
-    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-        results = reader.readtext(img_array, detail=1, paragraph=False)
-    
-    if not results:
-        return "", 0.0
-    
-    # Combinar todo el texto
+    kind, engine = get_ocr_engine()
     texts = []
     confidences = []
-    
-    for (bbox, text, conf) in results:
-        if conf > 0.3:  # Filtrar resultados con baja confianza
-            texts.append(text)
-            confidences.append(conf)
-    
+
+    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+        if kind == "rapidocr":
+            result = engine(_prepare_bgr(image_bytes))
+            raw_texts = getattr(result, "txts", None) or ()
+            raw_scores = getattr(result, "scores", None) or ()
+            for text, score in zip(raw_texts, raw_scores):
+                score = float(score or 0.0)
+                if text and score > 0.3:
+                    texts.append(str(text))
+                    confidences.append(score)
+        else:
+            results = engine.readtext(preprocess_image(image_bytes), detail=1, paragraph=False)
+            for (_bbox, text, conf) in results:
+                if conf > 0.3:
+                    texts.append(text)
+                    confidences.append(float(conf))
+
+    if not texts:
+        return "", 0.0
+
     full_text = " ".join(texts)
-    avg_confidence = sum(confidences) / len(confidences) if confidences else 0.0
-    
+    avg_confidence = sum(confidences) / len(confidences)
     return full_text, avg_confidence
 
 
