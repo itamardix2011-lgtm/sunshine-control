@@ -33,64 +33,48 @@ async def get_dashboard(
 ):
     """Resumen ejecutivo para dashboard principal"""
     from models.enums import EstadoVisita
-    
-    # Vehículos DENTRO
-    stmt = select(func.count(IngresoVehiculo.id_ingreso)).where(IngresoVehiculo.estado == EstadoVisita.DENTRO)
-    result = await session.execute(stmt)
-    vehiculos_dentro = result.scalar() or 0
-    
-    # Contenedores DENTRO
-    stmt = select(func.count(IngresoContenedor.id_ingreso)).where(IngresoContenedor.estado == EstadoVisita.DENTRO)
-    result = await session.execute(stmt)
-    contenedores_dentro = result.scalar() or 0
-    
-    # Ingresos hoy
-    hoy_inicio = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+
+    # Lima is the operational timezone; keeping the date window consistent also
+    # avoids counting events against the database server's local timezone.
+    ahora = datetime.now(LIMA)
+    hoy_inicio = ahora.replace(hour=0, minute=0, second=0, microsecond=0)
     hoy_fin = hoy_inicio + timedelta(days=1)
-    
-    stmt = select(func.count(IngresoVehiculo.id_ingreso)).where(
-        IngresoVehiculo.ingresado_en >= hoy_inicio,
-        IngresoVehiculo.ingresado_en < hoy_fin
+
+    # Return every dashboard KPI in one database round trip instead of nine
+    # sequential requests to the hosted database.
+    stmt = select(
+        select(func.count(IngresoVehiculo.id_ingreso))
+        .where(IngresoVehiculo.estado == EstadoVisita.DENTRO)
+        .scalar_subquery().label("vehiculos_dentro"),
+        select(func.count(IngresoContenedor.id_ingreso))
+        .where(IngresoContenedor.estado == EstadoVisita.DENTRO)
+        .scalar_subquery().label("contenedores_dentro"),
+        select(func.count(IngresoVehiculo.id_ingreso))
+        .where(IngresoVehiculo.ingresado_en >= hoy_inicio, IngresoVehiculo.ingresado_en < hoy_fin)
+        .scalar_subquery().label("ingresos_vehiculo_hoy"),
+        select(func.count(IngresoContenedor.id_ingreso))
+        .where(IngresoContenedor.ingresado_en >= hoy_inicio, IngresoContenedor.ingresado_en < hoy_fin)
+        .scalar_subquery().label("ingresos_contenedor_hoy"),
+        select(func.count(SalidaVehiculo.id_salida))
+        .where(SalidaVehiculo.salido_en >= hoy_inicio, SalidaVehiculo.salido_en < hoy_fin)
+        .scalar_subquery().label("salidas_vehiculo_hoy"),
+        select(func.count(SalidaContenedor.id_salida))
+        .where(SalidaContenedor.salido_en >= hoy_inicio, SalidaContenedor.salido_en < hoy_fin)
+        .scalar_subquery().label("salidas_contenedor_hoy"),
+        select(func.count(Vehiculo.id_vehiculo)).scalar_subquery().label("total_vehiculos"),
+        select(func.count(Contenedor.id_contenedor)).scalar_subquery().label("total_contenedores"),
+        select(func.count(Chofer.id_chofer)).scalar_subquery().label("total_choferes"),
     )
-    result = await session.execute(stmt)
-    ingresos_vehiculo_hoy = result.scalar() or 0
-    
-    stmt = select(func.count(IngresoContenedor.id_ingreso)).where(
-        IngresoContenedor.ingresado_en >= hoy_inicio,
-        IngresoContenedor.ingresado_en < hoy_fin
-    )
-    result = await session.execute(stmt)
-    ingresos_contenedor_hoy = result.scalar() or 0
-    
-    # Salidas hoy
-    stmt = select(func.count(SalidaVehiculo.id_salida)).where(
-        SalidaVehiculo.salido_en >= hoy_inicio,
-        SalidaVehiculo.salido_en < hoy_fin
-    )
-    result = await session.execute(stmt)
-    salidas_vehiculo_hoy = result.scalar() or 0
-    
-    stmt = select(func.count(SalidaContenedor.id_salida)).where(
-        SalidaContenedor.salido_en >= hoy_inicio,
-        SalidaContenedor.salido_en < hoy_fin
-    )
-    result = await session.execute(stmt)
-    salidas_contenedor_hoy = result.scalar() or 0
-    
-    # Total vehículos registrados
-    stmt = select(func.count(Vehiculo.id_vehiculo))
-    result = await session.execute(stmt)
-    total_vehiculos = result.scalar() or 0
-    
-    # Total contenedores registrados
-    stmt = select(func.count(Contenedor.id_contenedor))
-    result = await session.execute(stmt)
-    total_contenedores = result.scalar() or 0
-    
-    # Total choferes
-    stmt = select(func.count(Chofer.id_chofer))
-    result = await session.execute(stmt)
-    total_choferes = result.scalar() or 0
+    result = (await session.execute(stmt)).mappings().one()
+    vehiculos_dentro = result["vehiculos_dentro"] or 0
+    contenedores_dentro = result["contenedores_dentro"] or 0
+    ingresos_vehiculo_hoy = result["ingresos_vehiculo_hoy"] or 0
+    ingresos_contenedor_hoy = result["ingresos_contenedor_hoy"] or 0
+    salidas_vehiculo_hoy = result["salidas_vehiculo_hoy"] or 0
+    salidas_contenedor_hoy = result["salidas_contenedor_hoy"] or 0
+    total_vehiculos = result["total_vehiculos"] or 0
+    total_contenedores = result["total_contenedores"] or 0
+    total_choferes = result["total_choferes"] or 0
     
     # Estructura plana compatible con frontend DashboardStats
     return {
