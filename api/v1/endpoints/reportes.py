@@ -6,7 +6,7 @@ from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_, case
+from sqlalchemy import String, select, func, and_, or_, case, literal, union_all
 from sqlalchemy.orm import selectinload
 
 from database import get_async_session
@@ -99,19 +99,23 @@ async def get_dashboard(
 async def get_dashboard_contenedores(session: AsyncSession = Depends(get_async_session)):
     """KPIs y series agregadas para el dashboard inspirado en LogiContainer."""
     today = datetime.now(LIMA).date()
-    total = int(await session.scalar(select(func.count(RegistroContenedor.id_registro))) or 0)
-    unique = int(await session.scalar(select(func.count(func.distinct(RegistroContenedor.codigo_contenedor)))) or 0)
-    state_rows = (await session.execute(
-        select(RegistroContenedor.estado, func.count(RegistroContenedor.id_registro))
-        .group_by(RegistroContenedor.estado)
-    )).all()
-    states = {str(state): int(count) for state, count in state_rows}
-    frozen = int(await session.scalar(select(func.count(RegistroContenedor.id_registro)).where(
-        RegistroContenedor.contenido.ilike("%congel%")
-    )) or 0)
-    fresh = int(await session.scalar(select(func.count(RegistroContenedor.id_registro)).where(
-        RegistroContenedor.contenido.ilike("%fresc%")
-    )) or 0)
+    summary_stmt = select(
+        func.count(RegistroContenedor.id_registro).label("total"),
+        func.count(func.distinct(RegistroContenedor.codigo_contenedor)).label("unique"),
+        func.count(case((RegistroContenedor.estado == "DESPACHADO", 1))).label("despachados"),
+        func.count(case((RegistroContenedor.estado == "PATIO", 1))).label("en_patio"),
+        func.count(case((RegistroContenedor.estado == "RETENIDO", 1))).label("retenidos"),
+        func.count(case((RegistroContenedor.contenido.ilike("%congel%"), 1))).label("frozen"),
+        func.count(case((RegistroContenedor.contenido.ilike("%fresc%"), 1))).label("fresh"),
+    )
+    summary = (await session.execute(summary_stmt)).mappings().one()
+    total = int(summary["total"] or 0)
+    unique = int(summary["unique"] or 0)
+    despachados = int(summary["despachados"] or 0)
+    en_patio = int(summary["en_patio"] or 0)
+    retenidos = int(summary["retenidos"] or 0)
+    frozen = int(summary["frozen"] or 0)
+    fresh = int(summary["fresh"] or 0)
 
     def month_start(year: int, month: int) -> date:
         return date(year, month, 1)
@@ -138,19 +142,37 @@ async def get_dashboard_contenedores(session: AsyncSession = Depends(get_async_s
         month = zero_based + 1
         monthly.append({"label": f"{month_names[zero_based]} {str(year)[-2:]}", "count": monthly_counts.get((year, month), 0)})
 
-    async def top_values(column, limit: int = 10):
-        query = (
-            select(column, func.count(RegistroContenedor.id_registro).label("cantidad"))
-            .where(column.is_not(None), func.trim(column) != "")
+    top_columns = (
+        ("clientes", RegistroContenedor.empresa_transportista, 10),
+        ("productos", RegistroContenedor.contenido, 10),
+        ("navieras", RegistroContenedor.nave, 8),
+        ("destinos", RegistroContenedor.destino, 8),
+    )
+    top_subqueries = []
+    for group, column, limit in top_columns:
+        value = column.cast(String)
+        top_subqueries.append(
+            select(
+                literal(group).label("grupo"),
+                value.label("valor"),
+                func.count(RegistroContenedor.id_registro).label("cantidad"),
+            )
+            .where(column.is_not(None), func.trim(value) != "")
             .group_by(column)
             .order_by(func.count(RegistroContenedor.id_registro).desc(), column.asc())
             .limit(limit)
+            .subquery()
         )
-        rows = (await session.execute(query)).all()
-        return [
-            {"label": str(label), "count": int(count), "share": round((int(count) / total * 100), 1) if total else 0}
-            for label, count in rows
-        ]
+    top_stmt = union_all(*(select(query) for query in top_subqueries))
+    top_rows = (await session.execute(top_stmt)).all()
+    tops = {group: [] for group, _, _ in top_columns}
+    for group, label, count in top_rows:
+        count = int(count)
+        tops[group].append({
+            "label": str(label),
+            "count": count,
+            "share": round((count / total * 100), 1) if total else 0,
+        })
 
     recent_rows = (await session.execute(
         select(RegistroContenedor)
@@ -171,17 +193,17 @@ async def get_dashboard_contenedores(session: AsyncSession = Depends(get_async_s
     return {
         "total": total,
         "contenedores_unicos": unique,
-        "tasa_despacho": round((states.get("DESPACHADO", 0) / total * 100), 1) if total else 0,
-        "en_patio": states.get("PATIO", 0),
-        "despachados": states.get("DESPACHADO", 0),
-        "retenidos": states.get("RETENIDO", 0),
+        "tasa_despacho": round((despachados / total * 100), 1) if total else 0,
+        "en_patio": en_patio,
+        "despachados": despachados,
+        "retenidos": retenidos,
         "congelados": frozen,
         "frescos": fresh,
         "mensual": monthly,
-        "clientes": await top_values(RegistroContenedor.empresa_transportista),
-        "productos": await top_values(RegistroContenedor.contenido),
-        "navieras": await top_values(RegistroContenedor.nave, 8),
-        "destinos": await top_values(RegistroContenedor.destino, 8),
+        "clientes": tops["clientes"],
+        "productos": tops["productos"],
+        "navieras": tops["navieras"],
+        "destinos": tops["destinos"],
         "recientes": recent,
         "actualizado_en": datetime.now(LIMA).isoformat(),
     }
