@@ -180,22 +180,27 @@ async def list_registros(
     page_size: int = Query(25, ge=1, le=100),
     session: AsyncSession = Depends(get_async_session),
 ):
-    base = apply_filters(select(RegistroContenedor), q, None)
+    base = apply_filters(select(RegistroContenedor), q, None).subquery()
+    count_query = select(
+        func.count().filter(base.c.estado == "PATIO").label("en_patio"),
+        func.count().filter(base.c.estado == "DESPACHADO").label("despachados"),
+        func.count().filter(base.c.estado == "RETENIDO").label("retenidos"),
+    )
+    counts_result = await session.execute(count_query)
+    counts_row = counts_result.one()
+    counts = {
+        "PATIO": counts_row.en_patio or 0,
+        "DESPACHADO": counts_row.despachados or 0,
+        "RETENIDO": counts_row.retenidos or 0,
+    }
+    total = counts[estado] if estado else sum(counts.values())
     filtered = apply_filters(select(RegistroContenedor), q, estado)
-    total = await session.scalar(select(func.count()).select_from(filtered.subquery())) or 0
     page_query = filtered.order_by(
         RegistroContenedor.fecha.desc(), RegistroContenedor.id_registro.desc()
     ).offset((page - 1) * page_size).limit(page_size)
     result = await session.execute(page_query)
     items = result.scalars().all()
 
-    counts = {}
-    for state in ("PATIO", "DESPACHADO", "RETENIDO"):
-        counts[state] = await session.scalar(
-            select(func.count()).select_from(
-                base.where(RegistroContenedor.estado == state).subquery()
-            )
-        ) or 0
     return RegistroContenedorPage(
         items=items,
         total=total,

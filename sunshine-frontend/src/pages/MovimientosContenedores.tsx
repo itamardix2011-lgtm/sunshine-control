@@ -102,6 +102,7 @@ export function MovimientosContenedores() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [status, setStatus] = useState<EstadoFiltro>(() => {
     const params = new URLSearchParams(window.location.search)
     const requested = params.get('estado') || (params.get('tab') === 'salida' ? 'PATIO' : null)
@@ -113,10 +114,15 @@ export function MovimientosContenedores() {
   const [wizardOpen, setWizardOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['registros-contenedores', search, status, page],
-    queryFn: () => api.get<RegistroPage>('/registros-contenedores', { searchParams: {
-      q: search || undefined,
+    queryKey: ['registros-contenedores', debouncedSearch, status, page],
+    queryFn: () => api.get<RegistroPage>('/registros-contenedores', { timeout: 90000, searchParams: {
+      q: debouncedSearch || undefined,
       estado: status === 'TODOS' ? undefined : status,
       page: String(page), page_size: '25'
     } })
