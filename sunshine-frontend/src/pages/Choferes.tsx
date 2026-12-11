@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { Button } from '@/components/ui/Button'
@@ -50,6 +51,7 @@ export function Choferes() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const [searchTerm, setSearchTerm] = useState('')
+  const debouncedSearchTerm = useDebouncedValue(searchTerm.trim())
   const [showModal, setShowModal] = useState(false)
   const [editingChofer, setEditingChofer] = useState<Chofer | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -58,8 +60,8 @@ export function Choferes() {
   const canDelete = user?.permissions?.includes('chofer:delete') ?? false
 
   const { data: choferes, isLoading } = useQuery({
-    queryKey: ['choferes', searchTerm],
-    queryFn: () => api.get<Chofer[]>('/choferes', { searchParams: { q: searchTerm } })
+    queryKey: ['choferes', debouncedSearchTerm],
+    queryFn: () => api.get<Chofer[]>('/choferes', { searchParams: { q: debouncedSearchTerm || undefined } })
   })
 
   const createMutation = useMutation({

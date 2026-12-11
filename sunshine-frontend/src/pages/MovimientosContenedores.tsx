@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/Badge'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useAuth } from '@/providers/AuthProvider'
 import { RegistrationWizard } from '@/components/contenedores/RegistrationWizard'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 
 type EstadoRegistro = 'PATIO' | 'DESPACHADO' | 'RETENIDO'
 type EstadoFiltro = 'TODOS' | EstadoRegistro
@@ -102,7 +103,7 @@ export function MovimientosContenedores() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const [search, setSearch] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim())
   const [status, setStatus] = useState<EstadoFiltro>(() => {
     const params = new URLSearchParams(window.location.search)
     const requested = params.get('estado') || (params.get('tab') === 'salida' ? 'PATIO' : null)
@@ -113,11 +114,6 @@ export function MovimientosContenedores() {
   const [viewing, setViewing] = useState<RegistroContenedor | null>(null)
   const [wizardOpen, setWizardOpen] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
-    return () => window.clearTimeout(timer)
-  }, [search])
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['registros-contenedores', debouncedSearch, status, page],

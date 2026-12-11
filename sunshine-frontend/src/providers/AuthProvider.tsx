@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, ApiError } from '@/lib/api'
-import { getToken, getRefreshToken, setTokens, removeToken, setUser } from '@/lib/auth'
+import { api } from '@/lib/api'
+import { getToken, getRefreshToken, getUser, setTokens, removeToken, setUser as persistUser } from '@/lib/auth'
 import type { UserInfo, TokenResponse } from '@/types/auth'
 
 interface AuthContextType {
@@ -21,6 +21,14 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 const API_URL = import.meta.env.VITE_API_URL || '/api/v1'
+
+function readCachedUser(): UserInfo | null {
+  try {
+    return getUser() as UserInfo | null
+  } catch {
+    return null
+  }
+}
 
 async function readAuthResponse<T>(response: Response, fallbackMessage: string): Promise<T> {
   const raw = await response.text()
@@ -51,17 +59,23 @@ async function readAuthResponse<T>(response: Response, fallbackMessage: string):
 
 async function requestAuth<T>(url: string, options: RequestInit, fallbackMessage: string): Promise<T> {
   let response: Response
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 65000)
   try {
-    response = await fetch(url, options)
+    response = await fetch(url, { ...options, signal: controller.signal })
   } catch {
-    throw new Error('No se pudo conectar con la API. Verifica que el backend y PostgreSQL estén activos.')
+    throw new Error(controller.signal.aborted
+      ? 'La API tardó demasiado en iniciar. Espera unos segundos e inténtalo de nuevo.'
+      : 'No se pudo conectar con la API. Verifica que el backend y PostgreSQL estén activos.')
+  } finally {
+    window.clearTimeout(timeoutId)
   }
   return readAuthResponse<T>(response, fallbackMessage)
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<UserInfo | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [user, setUser] = useState<UserInfo | null>(() => getToken() ? readCachedUser() : null)
+  const [isLoading, setIsLoading] = useState(() => !!getToken() && !readCachedUser())
   const navigate = useNavigate()
 
   const checkAuth = async () => {
@@ -72,19 +86,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      // Verify token by fetching user info
-      const response = await fetch(`${API_URL}/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-
-      if (response.ok) {
-        const userData = await response.json()
-        setUser(userData)
-      } else {
-        removeToken()
-      }
+      // Use the shared API client so an expired access token is renewed first.
+      const userData = await api.get<UserInfo>('/auth/me', { timeout: 65000 })
+      setUser(userData)
+      persistUser(userData)
     } catch {
-      removeToken()
+      // A temporary network failure must not discard a valid local session.
     } finally {
       setIsLoading(false)
     }
@@ -102,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, 'No se pudo iniciar sesión')
     setTokens(data.access_token, data.refresh_token)
     setUser(data.user)
+    persistUser(data.user)
   }
 
   const register = async (registration: {
@@ -117,6 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, 'No se pudo crear la cuenta')
     setTokens(data.access_token, data.refresh_token)
     setUser(data.user)
+    persistUser(data.user)
   }
 
   const logout = () => {
@@ -141,6 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })
     setTokens(data.access_token, data.refresh_token)
     setUser(data.user)
+    persistUser(data.user)
   }
 
   const value = {

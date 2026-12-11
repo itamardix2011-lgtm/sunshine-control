@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useForm } from 'react-hook-form'
@@ -77,6 +78,7 @@ export function Vehiculos({ plantaOnly = false }: { plantaOnly?: boolean }) {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const [searchTerm, setSearchTerm] = useState('')
+  const debouncedSearchTerm = useDebouncedValue(searchTerm.trim())
   const [showModal, setShowModal] = useState(false)
   const [editingVehiculo, setEditingVehiculo] = useState<Vehiculo | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -85,8 +87,8 @@ export function Vehiculos({ plantaOnly = false }: { plantaOnly?: boolean }) {
   const canDelete = user?.permissions?.includes('vehiculo:delete') ?? false
 
   const { data: vehiculos, isLoading } = useQuery({
-    queryKey: ['vehiculos', plantaOnly, searchTerm],
-    queryFn: () => api.get<Vehiculo[]>('/vehiculos', { searchParams: { q: searchTerm || undefined, tipo: plantaOnly ? 'CAMIONETA' : undefined, categoria: plantaOnly ? 'PLANTA' : undefined, page_size: '100' } })
+    queryKey: ['vehiculos', plantaOnly, debouncedSearchTerm],
+    queryFn: () => api.get<Vehiculo[]>('/vehiculos', { searchParams: { q: debouncedSearchTerm || undefined, tipo: plantaOnly ? 'CAMIONETA' : undefined, categoria: plantaOnly ? 'PLANTA' : undefined, page_size: '100' } })
   })
 
   const { data: tiposVehiculo } = useQuery({
