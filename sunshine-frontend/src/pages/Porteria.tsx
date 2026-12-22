@@ -33,15 +33,17 @@ import {
   Container
 } from 'lucide-react'
 
+const TIPOS_DOCUMENTO = ['DNI', 'CE', 'LICENCIA', 'PASAPORTE', 'RUC'] as const
+
 const searchSchema = z.object({
-  tipo_documento: z.enum(['DNI', 'CE', 'PASAPORTE', 'RUC']),
+  tipo_documento: z.enum(TIPOS_DOCUMENTO),
   numero_documento: z.string().min(1, 'Número de documento requerido')
 })
 
 type SearchForm = z.infer<typeof searchSchema>
 
 const ingresoSchema = z.object({
-  tipo_documento: z.enum(['DNI', 'CE', 'PASAPORTE', 'RUC']),
+  tipo_documento: z.enum(TIPOS_DOCUMENTO),
   numero_documento: z.string().min(1, 'Requerido'),
   proposito: z.string().min(1, 'Propósito requerido'),
   area_destino: z.string().min(1, 'Área destino requerida'),
@@ -328,7 +330,8 @@ export function Porteria() {
                     {...searchForm.register('tipo_documento')}
                     options={[
                       { value: 'DNI', label: 'DNI' },
-                      { value: 'CE', label: 'Carnet de Extranjería' },
+                      { value: 'CE', label: 'Carné de Extranjería' },
+                      { value: 'LICENCIA', label: 'Licencia de conducir' },
                       { value: 'PASAPORTE', label: 'Pasaporte' },
                       { value: 'RUC', label: 'RUC' }
                     ]}
@@ -434,8 +437,10 @@ export function Porteria() {
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Registrar Ingreso de Visitante</h3>
               <OcrDocumentUpload
                 onData={(result) => {
-                  const tipo: IngresoForm['tipo_documento'] = result.tipo_documento === 'CE' ? 'CE' : 'DNI'
-                  ingresoForm.setValue('tipo_documento', tipo, { shouldValidate: true })
+                  const isSupported = (TIPOS_DOCUMENTO as readonly string[]).includes(result.tipo_documento)
+                  if (isSupported) {
+                    ingresoForm.setValue('tipo_documento', result.tipo_documento as IngresoForm['tipo_documento'], { shouldValidate: true })
+                  }
                   if (result.numero_documento) {
                     ingresoForm.setValue('numero_documento', result.numero_documento, { shouldValidate: true })
                   }
@@ -449,7 +454,8 @@ export function Porteria() {
                     {...ingresoForm.register('tipo_documento')}
                     options={[
                       { value: 'DNI', label: 'DNI' },
-                      { value: 'CE', label: 'Carnet de Extranjería' },
+                      { value: 'CE', label: 'Carné de Extranjería' },
+                      { value: 'LICENCIA', label: 'Licencia de conducir' },
                       { value: 'PASAPORTE', label: 'Pasaporte' },
                       { value: 'RUC', label: 'RUC' }
                     ]}

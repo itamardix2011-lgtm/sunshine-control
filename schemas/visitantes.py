@@ -286,7 +286,7 @@ class BusquedaVisitanteRapida(BaseModel):
 
 class DocumentoOCRResponse(BaseModel):
     """Respuesta de OCR para documento de identidad"""
-    tipo_documento: str  # "DNI" o "CE"
+    tipo_documento: str  # "DNI", "CE", "LICENCIA", "PASAPORTE" o "DESCONOCIDO"
     numero_documento: str
     nombres: Optional[str] = None
     apellidos: Optional[str] = None

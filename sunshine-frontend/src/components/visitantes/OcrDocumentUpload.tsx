@@ -22,6 +22,15 @@ export interface OcrDocumentResult {
   raw_text: string | null
 }
 
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  DNI: 'DNI',
+  CE: 'Carné de Extranjería',
+  LICENCIA: 'Licencia de conducir',
+  PASAPORTE: 'Pasaporte',
+  RUC: 'RUC',
+  DESCONOCIDO: 'Documento no identificado',
+}
+
 export function OcrDocumentUpload({ onData }: { onData: (result: OcrDocumentResult) => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -141,7 +150,7 @@ export function OcrDocumentUpload({ onData }: { onData: (result: OcrDocumentResu
         </span>
         <div>
           <h3 id="ocr-title" className="text-sm font-semibold text-gray-900">Escanear documento con OCR</h3>
-          <p className="mt-1 text-xs leading-5 text-gray-500">Sube una foto legible del DNI o Carné de Extranjería. Los datos se completarán automáticamente.</p>
+          <p className="mt-1 text-xs leading-5 text-gray-500">Sube una foto legible del DNI, Carné de Extranjería, Licencia de conducir o Pasaporte. Los datos se completarán automáticamente.</p>
         </div>
       </div>
 
@@ -198,7 +207,7 @@ export function OcrDocumentUpload({ onData }: { onData: (result: OcrDocumentResu
             {result.visitante_existente ? 'Documento ya registrado' : 'Lectura completada'}
             <span className="ml-auto font-normal">Confianza: {Math.round(result.confianza * 100)}%</span>
           </div>
-          <p className="mt-2">Documento: <strong>{result.tipo_documento} {result.numero_documento || 'no detectado'}</strong></p>
+          <p className="mt-2">Documento: <strong>{DOCUMENT_TYPE_LABELS[result.tipo_documento] || result.tipo_documento} {result.numero_documento || 'no detectado'}</strong></p>
           {(result.nombres || result.apellidos) && <p className="mt-1">Nombre: {[result.nombres, result.apellidos].filter(Boolean).join(' ')}</p>}
           {result.visitante_existente && <p className="mt-1">Verifica si deseas actualizar el registro existente en lugar de crear uno nuevo.</p>}
         </div>

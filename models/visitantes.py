@@ -45,7 +45,7 @@ class Visitante(Base, BaseModelMixin):
         String(20),
         nullable=False,
         default="DNI",
-        comment="DNI, CE, PASAPORTE, RUC"
+        comment="DNI, CE, LICENCIA, PASAPORTE, RUC"
     )
     numero_documento: Mapped[str] = mapped_column(
         String(20),

@@ -23,7 +23,13 @@ from core.dependencies import get_current_active_user, require_permissions
 from core.exceptions import NotFoundException, ConflictException, BusinessRuleException
 from core.audit_utils import get_audit_logger
 from core.logging_config import get_logger
-from api.v1.services.ocr_service import process_document_image, validate_dni, validate_carnet_extranjeria
+from api.v1.services.ocr_service import (
+    process_document_image,
+    validate_dni,
+    validate_carnet_extranjeria,
+    validate_licencia,
+    validate_pasaporte,
+)
 
 router = APIRouter()
 logger = get_logger(__name__)
@@ -581,30 +587,32 @@ async def listar_programadas_hoy(
 @router.post(
     "/porteria/ocr-documento",
     response_model=DocumentoOCRResponse,
-    summary="Extraer datos de DNI/Carné Extranjería via OCR",
+    summary="Extraer datos de DNI, Carné de Extranjería, Licencia o Pasaporte via OCR",
     description="""
-    Sube una imagen de DNI o Carné de Extranjería para extraer automáticamente los datos.
+    Sube una imagen de DNI, Carné de Extranjería, Licencia de conducir (brevete) o Pasaporte
+    para extraer automáticamente los datos.
     
     Proceso:
-    1. Sube imagen (JPG, PNG, max 10MB)
-    2. OCR extrae texto (EasyOCR)
-    3. Parser detecta tipo (DNI/CE) y extrae campos
+    1. Sube imagen (JPG, PNG, WEBP, max 10MB)
+    2. OCR extrae texto (RapidOCR/ONNX, con respaldo EasyOCR)
+    3. Parser detecta tipo (DNI/CE/LICENCIA/PASAPORTE) y extrae campos
     4. Retorna datos estructurados listos para registro
     
     Campos extraídos:
-    - Tipo documento (DNI/CE)
+    - Tipo documento (DNI/CE/LICENCIA/PASAPORTE/DESCONOCIDO)
     - Número de documento
     - Nombres y apellidos
     - Fecha de nacimiento
     - Sexo (M/F)
     - Fechas de emisión/vencimiento
     - Domicilio
+    - Categoría / restricciones (licencia o CE)
     - Confianza del OCR (0-1)
     """,
     dependencies=[Depends(require_permissions("visitante:create"))]
 )
 async def ocr_documento_visitante(
-    file: UploadFile = File(..., description="Imagen del DNI o Carné de Extranjería"),
+    file: UploadFile = File(..., description="Imagen del DNI, Carné de Extranjería, Licencia o Pasaporte"),
     current_user: Chofer = Depends(get_current_active_user),
 ):
     # Validar archivo
@@ -632,6 +640,10 @@ async def ocr_documento_visitante(
     if result.tipo_documento == "DNI" and not validate_dni(result.numero_documento):
         result.numero_documento = ""  # Invalidar si no pasa validación
     elif result.tipo_documento == "CE" and not validate_carnet_extranjeria(result.numero_documento):
+        result.numero_documento = ""
+    elif result.tipo_documento == "LICENCIA" and not validate_licencia(result.numero_documento):
+        result.numero_documento = ""
+    elif result.tipo_documento == "PASAPORTE" and not validate_pasaporte(result.numero_documento):
         result.numero_documento = ""
     
     # Verificar si ya existe en BD

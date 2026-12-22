@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 import sys
+import unicodedata
 import logging
 from typing import Optional, Dict, Any, Tuple
 from dataclasses import dataclass
@@ -100,16 +101,26 @@ class DocumentData:
     fecha_vencimiento: Optional[str] = None
     domicilio: Optional[str] = None
     restrictivo: Optional[str] = None
+    nacionalidad: Optional[str] = None
+    categoria: Optional[str] = None
     raw_text: Optional[str] = None
     confidence: float = 0.0
 
 
-# Etiquetas que delimitan el final de un campo cuando EasyOCR une todo en una línea
+# Etiquetas que delimitan el final de un campo cuando el OCR une todo en una línea
 _FIELD_STOP = (
-    r"(?:NOMBRES?|APELLIDOS?|FECHA(?:\s+DE)?\s*(?:NACIMIENTO|NAC|EMISION|EMI|VENCIMIENTO|VEN)?"
-    r"|SEXO|DOMICILIO|RESTRICCI[OÓ]N|RESTR|NACIONALIDAD|CATEGOR[IÍ]A|DNI|DOCUMENTO|CARNE|CARNET"
+    r"(?:NOMBRES?|APELLIDOS?|FECHA(?:\s+DE)?\s*(?:NACIMIENTO|NAC|EMISION|EMI|EXPEDICION|EXP|REVALIDACION|REV|VENCIMIENTO|VEN)?"
+    r"|SEXO|DOMICILIO|RESTRICCI[OÓ]NES?|RESTR|NACIONALIDAD|CLASE|CATEGOR[IÍ]A|DNI|DOCUMENTO|CARNE|CARNET"
+    r"|LICENCIA|BREVETE|MINISTERIO|TRANSPORTES|COMUNICACIONES|MTC|PASAPORTE|PASSPORT"
     r"|N[UÚ]MERO|REPUBLICA|FIRMA|HUELLA)"
 )
+
+
+def _strip_accents(text: str) -> str:
+    """Elimina tildes/diacríticos para facilitar la detección de palabras clave OCR."""
+    return "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
+    )
 
 
 def _extract_labeled_value(text: str, labels: str, stop: str = _FIELD_STOP) -> Optional[str]:
@@ -354,7 +365,7 @@ def parse_carnet_extranjeria_text(text: str) -> DocumentData:
     Parsea el texto extraído de un Carné de Extranjería.
     Formato típico:
     CARNE DE EXTRANJERIA
-    NUMERO: 12345678
+    NUMERO: 001234567
     APELLIDOS: SMITH JONES
     NOMBRES: JOHN MICHAEL
     NACIONALIDAD: ESTADOUNIDENSE
@@ -366,27 +377,27 @@ def parse_carnet_extranjeria_text(text: str) -> DocumentData:
     CATEGORIA: TRABAJADOR
     """
     data = DocumentData(tipo_documento="CE", numero_documento="")
-    text_upper = text.upper()
-    
+    text_upper = _strip_accents(text).upper()
+
     patterns = {
         'numero_documento': [
-            r'(?:NUMERO|NÚMERO|CARNE|CARNET)[:\s]*([A-Z0-9]{8,12})',
-            r'\b([A-Z0-9]{8,12})\b',  # Alphanumérico 8-12 chars
+            r'(?:NUMERO|NRO\.?|N[°º]|CARNE|CARNET)[:\s]*((?=[A-Z0-9]*\d)[A-Z0-9]{8,12})\b',
+            r'\b((?=[A-Z0-9]*\d)[A-Z0-9]{8,12})\b',  # Alfanumérico 8-12 chars con al menos un dígito
         ],
         'fecha_nacimiento': [
-            r'(?:FECHA\s*NAC|NACIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+            r'(?:FECHA\s*(?:DE\s*)?NAC(?:IMIENTO)?|F\.?\s*NAC)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
         ],
         'sexo': [
-            r'SEXO[:\s]*([MF])',
+            r'SEXO[:\s]*(MASCULINO|FEMENINO|[MF])\b',
         ],
         'fecha_emision': [
-            r'(?:FECHA\s*EMI|EMISION)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+            r'(?:FECHA\s*(?:DE\s*)?EMI(?:SION)?|F\.?\s*EMI)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
         ],
         'fecha_vencimiento': [
-            r'(?:FECHA\s*VEN|VENCIMIENTO)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+            r'(?:FECHA\s*(?:DE\s*)?VEN(?:CIMIENTO)?|F\.?\s*VEN)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
         ],
     }
-    
+
     for field, field_patterns in patterns.items():
         for pattern in field_patterns:
             match = re.search(pattern, text_upper, re.IGNORECASE | re.MULTILINE)
@@ -411,7 +422,7 @@ def parse_carnet_extranjeria_text(text: str) -> DocumentData:
             data.sexo = 'M'
         elif sexo in ['F', 'FEMENINO']:
             data.sexo = 'F'
-    
+
     # Normalizar fechas
     for date_field in ['fecha_nacimiento', 'fecha_emision', 'fecha_vencimiento']:
         value = getattr(data, date_field)
@@ -421,22 +432,165 @@ def parse_carnet_extranjeria_text(text: str) -> DocumentData:
                 setattr(data, date_field, value)
             else:
                 setattr(data, date_field, None)
-    
+
+    data.raw_text = text
+    return data
+
+
+def _normalize_common_fields(data: DocumentData) -> None:
+    """Normaliza sexo y fechas DD/MM/YYYY en los datos extraídos."""
+    if data.sexo:
+        sexo = data.sexo.upper()
+        if sexo in ['M', 'MASCULINO']:
+            data.sexo = 'M'
+        elif sexo in ['F', 'FEMENINO']:
+            data.sexo = 'F'
+
+    for date_field in ['fecha_nacimiento', 'fecha_emision', 'fecha_vencimiento']:
+        value = getattr(data, date_field)
+        if value:
+            value = value.replace('-', '/')
+            if re.match(r'\d{2}/\d{2}/\d{4}', value):
+                setattr(data, date_field, value)
+            else:
+                setattr(data, date_field, None)
+
+
+def parse_licencia_text(text: str) -> DocumentData:
+    """
+    Parsea el texto extraído de una licencia de conducir (brevete MTC) peruana.
+    """
+    data = DocumentData(tipo_documento="LICENCIA", numero_documento="")
+    text_upper = _strip_accents(text).upper()
+
+    patterns = {
+        'numero_documento': [
+            r'(?:N[°º]\s*(?:DE\s*)?LICENCIA|LICENCIA(?:\s+DE\s+CONDUCIR)?|BREVETE|NUMERO|NRO\.?)[:\s\-]*([A-Z]{1,2}\s*[-]?\s*\d{7,9}|\d{8})\b',
+            r'\b([A-Z]\d{8})\b',
+            r'\b([A-Z]{1,2}\d{7,9})\b',
+            r'\b(\d{8})\b',
+        ],
+        'fecha_nacimiento': [
+            r'(?:FECHA\s*(?:DE\s*)?NAC(?:IMIENTO)?|F\.?\s*NAC)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'sexo': [
+            r'SEXO[:\s]*(MASCULINO|FEMENINO|[MF])\b',
+        ],
+        'fecha_emision': [
+            r'(?:FECHA\s*(?:DE\s*)?(?:EXPEDICION|EXP|EMISION|EMI)|F\.?\s*(?:EXP|EMI))[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'fecha_vencimiento': [
+            r'(?:FECHA\s*(?:DE\s*)?(?:REVALIDACION|REV|VENCIMIENTO|VEN)|F\.?\s*(?:REV|VEN))[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+    }
+
+    for field, field_patterns in patterns.items():
+        for pattern in field_patterns:
+            match = re.search(pattern, text_upper, re.IGNORECASE | re.MULTILINE)
+            if match:
+                value = re.sub(r'\s+', '', match.group(1)) if field == 'numero_documento' else re.sub(r'\s+', ' ', match.group(1))
+                value = value.strip(' .,:;-')
+                if value:
+                    setattr(data, field, value)
+                break
+
+    data.apellidos = _normalize_person_name(_extract_labeled_value(text, r'APELLIDOS?|APE'))
+    data.nombres = _normalize_person_name(_extract_labeled_value(text, r'NOMBRES?|NOM'))
+    data.categoria = _extract_labeled_value(text, r'CLASE\s+Y\s+CATEGOR[IÍ]A|CATEGOR[IÍ]A')
+    data.domicilio = _extract_labeled_value(text, r'DOMICILIO|DOM')
+    data.restrictivo = _extract_labeled_value(text, r'RESTRICCI[OÓ]NES?|RESTR')
+
+    _normalize_common_fields(data)
+    data.raw_text = text
+    return data
+
+
+def parse_pasaporte_text(text: str) -> DocumentData:
+    """Parsea el texto básico extraído de un pasaporte."""
+    data = DocumentData(tipo_documento="PASAPORTE", numero_documento="")
+    text_upper = _strip_accents(text).upper()
+
+    patterns = {
+        'numero_documento': [
+            r'(?:PASAPORTE|PASSPORT|NUMERO|NRO\.?|N[°º])[:\s\-]*((?=[A-Z0-9]*\d)[A-Z0-9]{6,12})\b',
+            r'\b((?=[A-Z0-9]*\d)[A-Z0-9]{7,10})\b',
+        ],
+        'fecha_nacimiento': [
+            r'(?:FECHA\s*(?:DE\s*)?NAC(?:IMIENTO)?|DATE\s+OF\s+BIRTH|F\.?\s*NAC)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'sexo': [
+            r'(?:SEXO|SEX)[:\s]*(MASCULINO|FEMENINO|[MF])\b',
+        ],
+        'fecha_emision': [
+            r'(?:FECHA\s*(?:DE\s*)?EMI(?:SION)?|DATE\s+OF\s+ISSUE)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+        'fecha_vencimiento': [
+            r'(?:FECHA\s*(?:DE\s*)?VEN(?:CIMIENTO)?|DATE\s+OF\s+EXPIRY|EXPIRY)[:\s]*(\d{2}[/\-]\d{2}[/\-]\d{4})',
+        ],
+    }
+
+    for field, field_patterns in patterns.items():
+        for pattern in field_patterns:
+            match = re.search(pattern, text_upper, re.IGNORECASE | re.MULTILINE)
+            if match:
+                value = re.sub(r'\s+', ' ', match.group(1)).strip(' .,:;')
+                if value:
+                    setattr(data, field, value)
+                break
+
+    data.apellidos = _normalize_person_name(_extract_labeled_value(text, r'APELLIDOS?|SURNAME'))
+    data.nombres = _normalize_person_name(_extract_labeled_value(text, r'NOMBRES?|GIVEN\s+NAMES?'))
+    data.nacionalidad = _extract_labeled_value(text, r'NACIONALIDAD|NATIONALITY')
+
+    _normalize_common_fields(data)
     data.raw_text = text
     return data
 
 
 def detect_document_type(text: str) -> str:
-    """Detecta si es DNI o Carné de Extranjería basándose en el texto."""
-    text_upper = text.upper()
-    
-    if any(keyword in text_upper for keyword in ['CARNE DE EXTRANJERIA', 'CARNET DE EXTRANJERIA', 'EXTRANJERIA', 'CARNE DE EXT', 'CARNET DE EXT']):
+    """Detecta el tipo de documento (LICENCIA, CE, PASAPORTE, DNI o DESCONOCIDO)."""
+    text_upper = _strip_accents(text).upper()
+
+    # Verificar licencia antes que DNI porque la licencia peruana también indica "REPUBLICA DEL PERU".
+    if (
+        any(keyword in text_upper for keyword in [
+            'LICENCIA DE CONDUCIR',
+            'LICENCIA',
+            'BREVETE',
+            'MINISTERIO DE TRANSPORTES',
+            'CLASE Y CATEGORIA',
+            'REVALIDACION',
+        ])
+        or re.search(r'\bMTC\b', text_upper)
+    ):
+        return "LICENCIA"
+
+    if any(keyword in text_upper for keyword in [
+        'CARNE DE EXTRANJERIA',
+        'CARNET DE EXTRANJERIA',
+        'EXTRANJERIA',
+        'CARNE DE EXT',
+        'CARNET DE EXT',
+        'MIGRACIONES',
+    ]):
         return "CE"
-    if any(keyword in text_upper for keyword in ['REPUBLICA DEL PERU', 'DNI', 'DOCUMENTO NACIONAL']):
+
+    if any(keyword in text_upper for keyword in ['PASAPORTE', 'PASSPORT']):
+        return "PASAPORTE"
+
+    if (
+        any(keyword in text_upper for keyword in ['REPUBLICA DEL PERU', 'DOCUMENTO NACIONAL'])
+        or re.search(r'\bDNI\b', text_upper)
+    ):
         return "DNI"
-    
-    # Por defecto DNI
-    return "DNI"
+
+    if re.search(r'\b[A-Z]\d{8}\b', text_upper):
+        return "LICENCIA"
+
+    if re.search(r'\b\d{8}\b', text_upper):
+        return "DNI"
+
+    return "DESCONOCIDO"
 
 
 def process_document_image(image_bytes: bytes) -> DocumentData:
@@ -447,7 +601,7 @@ def process_document_image(image_bytes: bytes) -> DocumentData:
     try:
         # Extraer texto
         text, confidence = extract_text_from_image(image_bytes)
-        
+
         if not text.strip():
             return DocumentData(
                 tipo_documento="DESCONOCIDO",
@@ -455,19 +609,29 @@ def process_document_image(image_bytes: bytes) -> DocumentData:
                 raw_text="",
                 confidence=0.0
             )
-        
+
         # Detectar tipo de documento
         doc_type = detect_document_type(text)
-        
+
         # Parsear según tipo
         if doc_type == "CE":
             data = parse_carnet_extranjeria_text(text)
-        else:
+        elif doc_type == "LICENCIA":
+            data = parse_licencia_text(text)
+        elif doc_type == "PASAPORTE":
+            data = parse_pasaporte_text(text)
+        elif doc_type == "DNI":
             data = parse_dni_text(text)
-        
+        else:
+            data = DocumentData(
+                tipo_documento="DESCONOCIDO",
+                numero_documento="",
+                raw_text=text,
+            )
+
         data.confidence = confidence
         return data
-        
+
     except OcrUnavailableError:
         raise
     except Exception as e:
@@ -490,8 +654,21 @@ def validate_dni(numero: str) -> bool:
 
 
 def validate_carnet_extranjeria(numero: str) -> bool:
-    """Valida formato de Carné de Extranjería (8-12 alfanumérico)."""
-    return bool(re.match(r'^[A-Z0-9]{8,12}$', numero.upper()))
+    """Valida formato de Carné de Extranjería (8-12 alfanumérico con al menos un dígito)."""
+    cleaned = numero.strip().upper()
+    return bool(re.match(r'^(?=[A-Z0-9]*\d)[A-Z0-9]{8,12}$', cleaned))
+
+
+def validate_licencia(numero: str) -> bool:
+    """Valida formato de licencia de conducir / brevete (6-15 alfanumérico/guion con al menos un dígito)."""
+    cleaned = re.sub(r'\s+', '', numero).upper()
+    return bool(re.match(r'^(?=[A-Z0-9\-]*\d)[A-Z0-9\-]{6,15}$', cleaned))
+
+
+def validate_pasaporte(numero: str) -> bool:
+    """Valida formato básico de pasaporte (6-12 alfanumérico con al menos un dígito)."""
+    cleaned = numero.strip().upper()
+    return bool(re.match(r'^(?=[A-Z0-9]*\d)[A-Z0-9]{6,12}$', cleaned))
 
 
 def calculate_dni_check_digit(dni: str) -> int:
