@@ -136,7 +136,15 @@ export function OcrDocumentUpload({ onData }: { onData: (result: OcrDocumentResu
         toast.success('Datos extraídos y formulario completado')
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo procesar el documento')
+      const rawMessage = error instanceof Error ? error.message : ''
+      const isNetworkOrTimeout =
+        rawMessage === 'Failed to fetch' ||
+        rawMessage.includes('NetworkError') ||
+        (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
+      const message = isNetworkOrTimeout
+        ? 'No se pudo conectar con el servidor OCR (tiempo agotado, reinicio o límite de memoria). Intenta nuevamente en unos segundos o con una imagen más pequeña.'
+        : rawMessage || 'No se pudo procesar el documento'
+      toast.error(message)
     } finally {
       setIsProcessing(false)
     }

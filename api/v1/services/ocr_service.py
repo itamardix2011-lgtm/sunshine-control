@@ -164,10 +164,10 @@ def preprocess_image(image_bytes: bytes) -> 'np.ndarray':
     # Convertir a array numpy
     img_array = np.array(img)
     
-    # Redimensionar si es muy grande (máx 2000px en el lado mayor)
+    # Redimensionar si es muy grande (máx 1280px para reducir RAM/tiempo en planes de 512 MB)
     h, w = img_array.shape[:2]
-    if max(h, w) > 2000:
-        scale = 2000 / max(h, w)
+    if max(h, w) > 1280:
+        scale = 1280 / max(h, w)
         new_w, new_h = int(w * scale), int(h * scale)
         img_array = cv2.resize(img_array, (new_w, new_h), interpolation=cv2.INTER_AREA)
     

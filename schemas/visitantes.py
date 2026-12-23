@@ -17,8 +17,6 @@ class VisitanteBase(BaseModel):
     numero_documento: str = Field(..., min_length=1, max_length=20)
     nombres: str = Field(..., min_length=1, max_length=120)
     apellidos: str = Field(..., min_length=1, max_length=120)
-    telefono: Optional[str] = Field(None, max_length=20)
-    email: Optional[str] = Field(None, max_length=120)
     empresa: Optional[str] = Field(None, max_length=160)
     cargo: Optional[str] = Field(None, max_length=80)
     tipo_visitante: TipoVisitante = TipoVisitante.VISITA_GENERAL
@@ -42,8 +40,6 @@ class VisitanteCreate(VisitanteBase):
 class VisitanteUpdate(BaseModel):
     nombres: Optional[str] = Field(None, min_length=1, max_length=120)
     apellidos: Optional[str] = Field(None, min_length=1, max_length=120)
-    telefono: Optional[str] = Field(None, max_length=20)
-    email: Optional[str] = Field(None, max_length=120)
     empresa: Optional[str] = Field(None, max_length=160)
     cargo: Optional[str] = Field(None, max_length=80)
     tipo_visitante: Optional[TipoVisitante] = None

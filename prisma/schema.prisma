@@ -425,8 +425,6 @@ model visitantes {
   numero_documento      String                  @db.VarChar(20)
   nombres               String                  @db.VarChar(120)
   apellidos             String                  @db.VarChar(120)
-  telefono              String?                 @db.VarChar(20)
-  email                 String?                 @db.VarChar(120)
   empresa               String?                 @db.VarChar(160)
   cargo                 String?                 @db.VarChar(80)
   tipo_visitante        tipovisitante

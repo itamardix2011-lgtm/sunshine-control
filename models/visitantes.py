@@ -55,9 +55,7 @@ class Visitante(Base, BaseModelMixin):
     nombres: Mapped[str] = mapped_column(String(120), nullable=False)
     apellidos: Mapped[str] = mapped_column(String(120), nullable=False)
     
-    # Contacto
-    telefono: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
-    email: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Datos adicionales
     empresa: Mapped[Optional[str]] = mapped_column(String(160), nullable=True, comment="Empresa a la que representa")
     cargo: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     
